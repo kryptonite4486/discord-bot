@@ -53,7 +53,8 @@ HEARTBEAT_INTERVAL = timedelta(minutes=5)
 RECONNECT_ALERT_AFTER = timedelta(minutes=10)
 HTTP_TIMEOUT = 15.0
 # Touched every minute while healthy; docker-compose.yml's healthcheck reads
-# its age, and its age at startup tells how long the bot was down.
+# its age, and its age at startup tells how long the bot was down. A testing
+# instance keeps the same name: each container has its own /tmp.
 HEALTH_FILE = Path(tempfile.gettempdir()) / "lastz-assistant.healthy"
 
 KEY_OCR = "ocr"
@@ -65,6 +66,14 @@ INCIDENT_LABELS = {
     KEY_BACKUP: "Daily backup",
     KEY_OFFSITE: "Offsite backup copy",
 }
+
+
+def instance_prefix(instance: str | None) -> str:
+    """``"[testing] "`` for a non-production bot, so its messages can't be
+    mistaken for production's; empty for production."""
+    if not instance or instance == "production":
+        return ""
+    return f"[{instance}] "
 
 
 def utc_now() -> datetime:
@@ -123,10 +132,13 @@ class AlertManager:
         *,
         clock: Clock = utc_now,
         cooldown: timedelta = ALERT_COOLDOWN,
+        prefix: str = "",
     ) -> None:
         self.send = send
         self.clock = clock
         self.cooldown = cooldown
+        # Put before every message; see instance_prefix().
+        self.prefix = prefix
         self.incidents: dict[str, Incident] = {}
         self._last_alert: dict[str, datetime] = {}
 
@@ -136,6 +148,7 @@ class AlertManager:
 
     async def _deliver(self, key: str, text: str, now: datetime) -> None:
         self._last_alert[key] = now
+        text = self.prefix + text
         if self.send is None:
             log.warning("Alert (no operator to DM): %s", text)
             return
@@ -407,10 +420,12 @@ class HealthState:
         clock: Clock = utc_now,
         heartbeat_url: str | None = None,
         last_alive: datetime | None = None,
+        instance: str = "production",
     ) -> None:
         self.clock = clock
         self.started_at = clock()
-        self.alerts = AlertManager(clock=clock)
+        self.instance = instance
+        self.alerts = AlertManager(clock=clock, prefix=instance_prefix(instance))
         self.ocr = OcrHealth(clock=clock)
         self.heartbeat = Heartbeat(heartbeat_url, clock=clock)
         self.connection = ConnectionWatch(clock=clock, last_alive=last_alive)
@@ -480,7 +495,7 @@ def format_health_report(
 ) -> str:
     """Markdown for /ops health. Shows no URLs, keys or player data."""
     lines = [
-        "**Bot health**",
+        f"{instance_prefix(state.instance)}**Bot health**",
         f"Uptime: **{fmt_duration(now - state.started_at)}** "
         f"(since {state.started_at:%Y-%m-%d %H:%M} UTC)",
     ]

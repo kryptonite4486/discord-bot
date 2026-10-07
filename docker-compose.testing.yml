@@ -1,0 +1,21 @@
+# The testing bot, layered on docker-compose.yml by scripts/release.sh:
+#   docker compose -p lastz-testing -f docker-compose.yml -f docker-compose.testing.yml ...
+# Use the script rather than this command; it also checks the settings and
+# records which branch is running. See docs/testing-bot.md.
+services:
+  discord-bot:
+    container_name: lastz-assistant-testing
+    # A testing bot shouldn't come back by itself after a crash or reboot.
+    restart: "no"
+    env_file: !override
+      - ${TESTBOT_ENV_FILE:?Start the testing bot with scripts/release.sh test}
+    # No live mount of ./bot: the bot runs the code built into its image, so
+    # what was tested is the commit in the labels below, whatever happens to
+    # the worktree afterwards.
+    volumes: !override
+      - ${BOT_DATA_DIR:?Set BOT_DATA_DIR in .env.testing}:/app/data
+      - ${BOT_BACKUP_DIR:?Set BOT_BACKUP_DIR in .env.testing}:/app/backups
+    labels:
+      lastz.branch: ${TESTBOT_BRANCH:-}
+      lastz.commit: ${TESTBOT_COMMIT:-}
+      lastz.tree: ${TESTBOT_TREE:-}
