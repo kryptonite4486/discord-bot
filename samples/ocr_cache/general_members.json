@@ -1,0 +1,81 @@
+{
+  "image": "general_members.png",
+  "kind": "general",
+  "source": "live",
+  "model": "Qwen2.5-VL-7B-Instruct-4bit",
+  "recorded_at": "2026-10-12T15:18:59+00:00",
+  "warnings": [],
+  "raw_text": "```json\n[\n    {\"player\":\"Space C0wboy\",\"hq\":23,\"power\":\"50.0M\"},\n    {\"player\":\"EnemyHelicopter\",\"hq\":27,\"power\":\"99.1M\"},\n    {\"player\":\"KBeezCONC\",\"hq\":25,\"power\":\"96.1M\"},\n    {\"player\":\"S0FIA\",\"hq\":25,\"power\":\"78.2M\"},\n    {\"player\":\"MiniAB\",\"hq\":22,\"power\":\"49.3M\"},\n    {\"player\":\"Chezstar800\",\"hq\":24,\"power\":\"52.9M\"},\n    {\"player\":\"Wild Béard\",\"hq\":24,\"power\":\"60.4M\"}\n]\n```",
+  "rows": [
+    {
+      "player": "Space C0wboy",
+      "metric": "HQLevel",
+      "value": 23.0
+    },
+    {
+      "player": "Space C0wboy",
+      "metric": "Power",
+      "value": 50000000.0
+    },
+    {
+      "player": "EnemyHelicopter",
+      "metric": "HQLevel",
+      "value": 27.0
+    },
+    {
+      "player": "EnemyHelicopter",
+      "metric": "Power",
+      "value": 99100000.0
+    },
+    {
+      "player": "KBeezCONC",
+      "metric": "HQLevel",
+      "value": 25.0
+    },
+    {
+      "player": "KBeezCONC",
+      "metric": "Power",
+      "value": 96100000.0
+    },
+    {
+      "player": "S0FIA",
+      "metric": "HQLevel",
+      "value": 25.0
+    },
+    {
+      "player": "S0FIA",
+      "metric": "Power",
+      "value": 78200000.0
+    },
+    {
+      "player": "MiniAB",
+      "metric": "HQLevel",
+      "value": 22.0
+    },
+    {
+      "player": "MiniAB",
+      "metric": "Power",
+      "value": 49300000.0
+    },
+    {
+      "player": "Chezstar800",
+      "metric": "HQLevel",
+      "value": 24.0
+    },
+    {
+      "player": "Chezstar800",
+      "metric": "Power",
+      "value": 52900000.0
+    },
+    {
+      "player": "Wild Béard",
+      "metric": "HQLevel",
+      "value": 24.0
+    },
+    {
+      "player": "Wild Béard",
+      "metric": "Power",
+      "value": 60400000.0
+    }
+  ]
+}

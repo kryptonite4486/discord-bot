@@ -420,6 +420,19 @@ python -m unittest discover -s tests
 
 The suite includes `tests/test_vision_samples.py`, which runs every screenshot in `samples/` through the configured vision model (the same entry point and prompts the bot uses) and checks the extracted names and values. It reads `OCR_VISION_*` from `.env` and swaps `host.docker.internal` for `127.0.0.1` when run outside Docker (or set `OCR_VISION_TEST_BASE_URL`). If the server is unreachable those tests are skipped with a reason; set `RUN_VISION_TESTS=0` to skip them deliberately. Everything else runs offline.
 
+### Name-matching eval
+
+`scripts/eval_names.py` measures how well OCR'd names are mapped to stored players (`docs/name-matching-plan.md`, Part 6). Each sample has a hand-checked `samples/<name>.truth.json`; `samples/roster.json` is a fake channel roster with a few true names left out (new players) and decoys one character, case or look-alike away from a true name. It reports accuracy, **false merges** (mapped onto a different stored player; the gating metric, target 0), new-player recall and splits, per sample and overall.
+
+```bash
+python scripts/eval_names.py                                  # offline, model replies in samples/ocr_cache/
+python scripts/eval_names.py --cache samples/ocr_cache/synthetic   # truth with injected misreads
+python scripts/eval_names.py --record                         # re-run the vision model, refresh the cache
+python scripts/eval_names.py --live --matcher pkg.mod:func    # fresh OCR, another matcher
+```
+
+`--matcher baseline` is today's `reconcile_names`; register new matchers in `MATCHERS`. `tests/test_name_eval.py` runs the eval offline and checks the misread corpus (`tests/fixtures/name_misreads.json`) and rename fixtures (`tests/fixtures/name_renames.json`).
+
 ### End-to-end tests in Discord
 
 `.claude/skills/discord-e2e/SKILL.md` lets Claude Code test the bot in real Discord through its built-in browser pane, signed in as you, in the control server's test channel only. It runs `/help`, `/ingest batch` (with and without the @mention), the `/ops` views and a clean-up, then checks each result against the bot's logs and database. Uploads use the small fixture `tests/e2e/general_profile_small.jpg` (PrincessPea, HQ 24, Power 65.4M). Ask Claude to "run the Discord end-to-end tests"; sign in yourself if asked, with the QR code from the Discord app.

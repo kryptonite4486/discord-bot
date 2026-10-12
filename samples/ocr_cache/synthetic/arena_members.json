@@ -1,0 +1,60 @@
+{
+  "image": "arena_members.png",
+  "kind": "arena",
+  "source": "synthetic",
+  "_comment": "Built from the truth file with the misreads below injected; not a model reply.",
+  "synthetic_misreads": [
+    {
+      "truth": "KBeezCONC",
+      "read": "KBeezC0NC",
+      "why": "look-alike: O read as 0"
+    },
+    {
+      "truth": "Ciezee",
+      "read": "Giezee",
+      "why": "real production misread (C read as G); player not in roster"
+    }
+  ],
+  "rows": [
+    {
+      "player": "Space C0wboy",
+      "metric": "ArenaPower",
+      "value": 8300000.0
+    },
+    {
+      "player": "Vexx23",
+      "metric": "ArenaPower",
+      "value": 10400000.0
+    },
+    {
+      "player": "S0FIA",
+      "metric": "ArenaPower",
+      "value": 10900000.0
+    },
+    {
+      "player": "EnemyHelicopter",
+      "metric": "ArenaPower",
+      "value": 34800000.0
+    },
+    {
+      "player": "MiniAB",
+      "metric": "ArenaPower",
+      "value": 3900000.0
+    },
+    {
+      "player": "Giezee",
+      "metric": "ArenaPower",
+      "value": 8400000.0
+    },
+    {
+      "player": "KBeezC0NC",
+      "metric": "ArenaPower",
+      "value": 26300000.0
+    },
+    {
+      "player": "Chezstar800",
+      "metric": "ArenaPower",
+      "value": 13100000.0
+    }
+  ]
+}

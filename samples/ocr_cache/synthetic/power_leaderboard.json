@@ -1,0 +1,45 @@
+{
+  "image": "power_leaderboard.png",
+  "kind": "power",
+  "source": "synthetic",
+  "_comment": "Built from the truth file with the misreads below injected; not a model reply.",
+  "synthetic_misreads": [
+    {
+      "truth": "EnemyHelicopter",
+      "read": "EnemyHeIicopter",
+      "why": "look-alike: l read as capital I"
+    },
+    {
+      "truth": "TRACEofBUFFALO",
+      "read": "TRACEoIBUFFALO",
+      "why": "real production misread (f read as I); player not in roster"
+    }
+  ],
+  "rows": [
+    {
+      "player": "EnemyHeIicopter",
+      "metric": "Power",
+      "value": 112257938.0
+    },
+    {
+      "player": "KBeezCONC",
+      "metric": "Power",
+      "value": 65521967.0
+    },
+    {
+      "player": "EscapefromNY",
+      "metric": "Power",
+      "value": 56705138.0
+    },
+    {
+      "player": "TRACEoIBUFFALO",
+      "metric": "Power",
+      "value": 33644447.0
+    },
+    {
+      "player": "zena75",
+      "metric": "Power",
+      "value": 30658131.0
+    }
+  ]
+}

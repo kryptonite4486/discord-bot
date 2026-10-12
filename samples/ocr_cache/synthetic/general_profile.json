@@ -1,0 +1,25 @@
+{
+  "image": "general_profile.png",
+  "kind": "general",
+  "source": "synthetic",
+  "_comment": "Built from the truth file with the misreads below injected; not a model reply.",
+  "synthetic_misreads": [
+    {
+      "truth": "PrincessPea",
+      "read": "PrincessPe",
+      "why": "truncated last letter"
+    }
+  ],
+  "rows": [
+    {
+      "player": "PrincessPe",
+      "metric": "HQLevel",
+      "value": 24.0
+    },
+    {
+      "player": "PrincessPe",
+      "metric": "Power",
+      "value": 65400000.0
+    }
+  ]
+}

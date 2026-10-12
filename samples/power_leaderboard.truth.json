@@ -1,0 +1,15 @@
+{
+  "image": "power_leaderboard.png",
+  "kind": "power",
+  "rows": [
+    {"player": "EnemyHelicopter", "value": 112257938},
+    {"player": "KBeezCONC", "value": 65521967},
+    {"player": "EscapefromNY", "value": 56705138},
+    {"player": "TRACEofBUFFALO", "value": 33644447},
+    {"player": "zena75", "value": 30658131}
+  ],
+  "notes": [
+    "Every row shows the alliance tag [BNG]BANG on a second line; it is not part of the name.",
+    "TRACEofBUFFALO: the final letter is partly covered by the value; read as the letter O, matching the spelling production stores."
+  ]
+}

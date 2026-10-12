@@ -1,0 +1,17 @@
+{
+  "image": "versus_leaderboard.png",
+  "kind": "versus",
+  "rows": [
+    {"player": "1Parzival1", "value": 167040},
+    {"player": "93NAT93", "value": 161180},
+    {"player": "EscapefromNY", "value": 144960},
+    {"player": "Babylon 4", "value": 127560},
+    {"player": "zippyfinny", "value": 121220},
+    {"player": "Zeus el great", "value": 117660},
+    {"player": "lastwarrior", "value": 117600}
+  ],
+  "notes": [
+    "1Parzival1: both ends are the digit 1 (flagged top), not the letter l.",
+    "lastwarrior and 'Zeus el great': the l is a plain vertical stroke, indistinguishable from a capital I in this font; lowercase assumed from the surrounding letters."
+  ]
+}

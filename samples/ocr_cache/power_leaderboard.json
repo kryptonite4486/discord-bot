@@ -1,0 +1,36 @@
+{
+  "image": "power_leaderboard.png",
+  "kind": "power",
+  "source": "live",
+  "model": "Qwen2.5-VL-7B-Instruct-4bit",
+  "recorded_at": "2026-10-12T15:19:03+00:00",
+  "warnings": [],
+  "raw_text": "```json\n[\n    {\"player\":\"EnemyHelicopter\",\"value\":112257938},\n    {\"player\":\"KBeezCONC\",\"value\":65521967},\n    {\"player\":\"EscapefromNY\",\"value\":56705138},\n    {\"player\":\"TRACEofBUFFALO\",\"value\":33644447},\n    {\"player\":\"zena75\",\"value\":30658131}\n]\n```",
+  "rows": [
+    {
+      "player": "EnemyHelicopter",
+      "metric": "Power",
+      "value": 112257938.0
+    },
+    {
+      "player": "KBeezCONC",
+      "metric": "Power",
+      "value": 65521967.0
+    },
+    {
+      "player": "EscapefromNY",
+      "metric": "Power",
+      "value": 56705138.0
+    },
+    {
+      "player": "TRACEofBUFFALO",
+      "metric": "Power",
+      "value": 33644447.0
+    },
+    {
+      "player": "zena75",
+      "metric": "Power",
+      "value": 30658131.0
+    }
+  ]
+}
