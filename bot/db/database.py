@@ -229,7 +229,10 @@ CREATE TABLE IF NOT EXISTS PlayerAlias (
 -- Status: one of SUGGESTION_STATUSES; MessageId/MessageChannelId: the reply
 -- carrying the buttons, if any. AUTOINCREMENT so an id is never reused: a
 -- button on an old message must not answer a newer suggestion. Deleted with
--- the channel's or server's metrics.
+-- the channel's or server's metrics. Confidence: one of SUGGESTION_CONFIDENCE;
+-- 'high' only for bulk clean-up misreads that the matcher would have applied
+-- automatically, with agreeing values (they can be merged in one go). Older
+-- databases get it from _migrate_name_suggestion_confidence.
 CREATE TABLE IF NOT EXISTS NameSuggestion (
     SuggestionId     INTEGER PRIMARY KEY AUTOINCREMENT,
     GuildId          TEXT NOT NULL,
@@ -245,12 +248,24 @@ CREATE TABLE IF NOT EXISTS NameSuggestion (
     Status           TEXT NOT NULL DEFAULT 'open',
     CreatedAt        TEXT NOT NULL,
     ResolvedAt       TEXT,
-    ResolvedBy       TEXT
+    ResolvedBy       TEXT,
+    Confidence       TEXT NOT NULL DEFAULT 'normal'
 );
 -- At most one open suggestion per pair in a channel.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_name_suggestion_open
     ON NameSuggestion (GuildId, ChannelId, ReadName, SuggestedName)
     WHERE Status = 'open';
+
+-- Channels the one-off bulk name clean-up (docs/name-matching-plan.md Part 5)
+-- has run in. No row = never: the next premium ingest there queues it. Kept
+-- when a plan lapses, so a re-upgrade doesn't run it again; deleted with the
+-- channel's or server's metrics.
+CREATE TABLE IF NOT EXISTS NameBackfill (
+    GuildId     TEXT NOT NULL,
+    ChannelId   TEXT NOT NULL,
+    CompletedAt TEXT NOT NULL,
+    PRIMARY KEY (GuildId, ChannelId)
+);
 
 -- Per-server options set with /setup. No row = defaults. TriviaChannelId:
 -- the only channel trivia runs in (and where cross-server invitations go);
@@ -279,6 +294,7 @@ ALIAS_SOURCES = ("admin_rename", "suggestion_accept", "suggestion_reject", "rena
 # NameSuggestion.Kind and .Status.
 SUGGESTION_KINDS = ("misread", "rename")
 SUGGESTION_STATUSES = ("open", "accepted", "rejected", "stale")
+SUGGESTION_CONFIDENCE = ("normal", "high")
 
 # GuildSettings columns added after the table first shipped (TEXT, NULL = unset).
 GUILD_SETTINGS_ADDED_COLUMNS = ("ReportChannelId", "DefaultWeek")
@@ -314,6 +330,7 @@ class Database:
         await self._migrate_trivia_announce_channel()
         await self._migrate_trial_claim_owner()
         await self._migrate_player_alias_rejected()
+        await self._migrate_name_suggestion_confidence()
         await self._conn.commit()
         log.info("Database ready at %s", self.path)
 
@@ -466,6 +483,14 @@ class Database:
         )
         await self.conn.execute("DROP TABLE PlayerAlias_old")
         log.info("Migrating PlayerAlias: added RejectedName")
+
+    async def _migrate_name_suggestion_confidence(self) -> None:
+        """Add NameSuggestion.Confidence (the bulk clean-up's bands)."""
+        if "Confidence" not in await self._table_columns("NameSuggestion"):
+            await self.conn.execute(
+                "ALTER TABLE NameSuggestion ADD COLUMN Confidence TEXT NOT NULL DEFAULT 'normal'"
+            )
+            log.info("Migrating NameSuggestion: added Confidence")
 
     async def _migrate_trivia_announce_channel(self) -> None:
         """Move TriviaSettings.AnnounceChannelId into GuildSettings.TriviaChannelId.
@@ -954,11 +979,14 @@ class Database:
         score: float | None = None,
         week_start: str | None = None,
         uploader_id: str | int | None = None,
+        confidence: str = "normal",
     ) -> tuple[dict[str, Any], bool]:
         """Store a suggestion; (row, created). While the same pair is already
         open in the channel, nothing is added and the open row is returned."""
         if kind not in SUGGESTION_KINDS:
             raise ValueError(f"Invalid suggestion kind: {kind}")
+        if confidence not in SUGGESTION_CONFIDENCE:
+            raise ValueError(f"Invalid suggestion confidence: {confidence}")
         if not read_name or not suggested_name or read_name == suggested_name:
             raise ValueError("A suggestion needs two different names")
         channel_id = str(channel_id)
@@ -967,8 +995,8 @@ class Database:
                 """
                 INSERT OR IGNORE INTO NameSuggestion
                     (GuildId, ChannelId, ReadName, SuggestedName, Kind, Score,
-                     WeekStart, UploaderId, Status, CreatedAt)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', datetime('now'))
+                     WeekStart, UploaderId, Status, CreatedAt, Confidence)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', datetime('now'), ?)
                 """,
                 (
                     guild_id,
@@ -979,6 +1007,7 @@ class Database:
                     score,
                     week_start,
                     None if uploader_id is None else str(uploader_id),
+                    confidence,
                 ),
             )
             created = cursor.rowcount > 0
@@ -1008,29 +1037,181 @@ class Database:
         *,
         limit: int | None = None,
         offset: int = 0,
+        after_id: int | None = None,
+        confidence: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Open suggestions in one channel, oldest first."""
+        """Open suggestions in one channel, oldest first; with ``after_id``
+        only those stored after that one (a review moving on), and with
+        ``confidence`` only that band."""
+        extra, params = self._suggestion_filter(after_id, confidence)
         async with self.conn.execute(
-            """
+            f"""
             SELECT * FROM NameSuggestion
-            WHERE GuildId = ? AND ChannelId = ? AND Status = 'open'
+            WHERE GuildId = ? AND ChannelId = ? AND Status = 'open'{extra}
             ORDER BY SuggestionId
             LIMIT ? OFFSET ?
             """,
-            (guild_id, str(channel_id), -1 if limit is None else limit, offset),
+            (guild_id, str(channel_id), *params, -1 if limit is None else limit, offset),
         ) as cursor:
             return [dict(r) for r in await cursor.fetchall()]
 
-    async def count_open_name_suggestions(self, guild_id: str, channel_id: str) -> int:
+    async def count_open_name_suggestions(
+        self,
+        guild_id: str,
+        channel_id: str,
+        *,
+        after_id: int | None = None,
+        confidence: str | None = None,
+    ) -> int:
+        extra, params = self._suggestion_filter(after_id, confidence)
         async with self.conn.execute(
-            """
+            f"""
             SELECT count(*) AS n FROM NameSuggestion
-            WHERE GuildId = ? AND ChannelId = ? AND Status = 'open'
+            WHERE GuildId = ? AND ChannelId = ? AND Status = 'open'{extra}
             """,
-            (guild_id, str(channel_id)),
+            (guild_id, str(channel_id), *params),
         ) as cursor:
             row = await cursor.fetchone()
         return int(row["n"])
+
+    @staticmethod
+    def _suggestion_filter(
+        after_id: int | None, confidence: str | None
+    ) -> tuple[str, tuple[Any, ...]]:
+        extra = ""
+        params: list[Any] = []
+        if after_id is not None:
+            extra += " AND SuggestionId > ?"
+            params.append(int(after_id))
+        if confidence is not None:
+            extra += " AND Confidence = ?"
+            params.append(confidence)
+        return extra, tuple(params)
+
+    async def answered_name_pairs(self, guild_id: str, channel_id: str) -> set[tuple[str, str]]:
+        """(ReadName, SuggestedName) of the channel's accepted and rejected
+        suggestions: pairs a person already decided."""
+        async with self.conn.execute(
+            """
+            SELECT ReadName, SuggestedName FROM NameSuggestion
+            WHERE GuildId = ? AND ChannelId = ? AND Status IN ('accepted', 'rejected')
+            """,
+            (guild_id, str(channel_id)),
+        ) as cursor:
+            return {(r["ReadName"], r["SuggestedName"]) for r in await cursor.fetchall()}
+
+    async def repoint_name_suggestions(
+        self,
+        guild_id: str,
+        channel_id: str,
+        old_name: str,
+        new_name: str,
+        *,
+        exclude_id: int | None = None,
+    ) -> tuple[int, int]:
+        """After ``old_name``'s rows moved to ``new_name`` in one channel,
+        point the open suggestions naming ``old_name`` at ``new_name`` rather
+        than letting them go stale. With a chain (Tango renamed to Uniform,
+        then to Victor), accepting Uniform -> Victor first must leave
+        "Uniform may be Tango renamed" asking about Victor, or Tango stays
+        split. A suggestion that would pair a name with itself, or repeat a
+        pair already open, is closed as stale. ``exclude_id``: the suggestion
+        whose answer did the merge (it is closed as accepted instead).
+        Returns (repointed, closed)."""
+        channel_id = str(channel_id)
+        repointed = closed = 0
+        async with self._write_lock:
+            async with self.conn.execute(
+                """
+                SELECT SuggestionId, ReadName, SuggestedName FROM NameSuggestion
+                WHERE GuildId = ? AND ChannelId = ? AND Status = 'open'
+                  AND (ReadName = ? OR SuggestedName = ?) AND SuggestionId != ?
+                ORDER BY SuggestionId
+                """,
+                (guild_id, channel_id, old_name, old_name, -1 if exclude_id is None else int(exclude_id)),
+            ) as cursor:
+                rows = [dict(r) for r in await cursor.fetchall()]
+            try:
+                for row in rows:
+                    read = new_name if row["ReadName"] == old_name else row["ReadName"]
+                    suggested = (
+                        new_name if row["SuggestedName"] == old_name else row["SuggestedName"]
+                    )
+                    duplicate = False
+                    if read != suggested:
+                        async with self.conn.execute(
+                            """
+                            SELECT 1 FROM NameSuggestion
+                            WHERE GuildId = ? AND ChannelId = ? AND Status = 'open'
+                              AND ReadName = ? AND SuggestedName = ?
+                            """,
+                            (guild_id, channel_id, read, suggested),
+                        ) as cursor:
+                            duplicate = await cursor.fetchone() is not None
+                    if read == suggested or duplicate:
+                        await self.conn.execute(
+                            """
+                            UPDATE NameSuggestion
+                            SET Status = 'stale', ResolvedAt = datetime('now')
+                            WHERE SuggestionId = ?
+                            """,
+                            (row["SuggestionId"],),
+                        )
+                        closed += 1
+                    else:
+                        await self.conn.execute(
+                            "UPDATE NameSuggestion SET ReadName = ?, SuggestedName = ? "
+                            "WHERE SuggestionId = ?",
+                            (read, suggested, row["SuggestionId"]),
+                        )
+                        repointed += 1
+                await self.conn.commit()
+            except Exception:
+                await self.conn.rollback()
+                raise
+        return repointed, closed
+
+    # --- Bulk name clean-up (NameBackfill) --------------------------------------
+
+    async def name_backfill_at(self, guild_id: str, channel_id: str) -> str | None:
+        """When the bulk name clean-up completed in a channel (None: never)."""
+        async with self.conn.execute(
+            "SELECT CompletedAt FROM NameBackfill WHERE GuildId = ? AND ChannelId = ?",
+            (guild_id, str(channel_id)),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return row["CompletedAt"] if row else None
+
+    async def set_name_backfill(self, guild_id: str, channel_id: str) -> None:
+        """Record that the bulk name clean-up completed in a channel (now)."""
+        async with self._write_lock:
+            await self.conn.execute(
+                """
+                INSERT INTO NameBackfill (GuildId, ChannelId, CompletedAt)
+                VALUES (?, ?, datetime('now'))
+                ON CONFLICT(GuildId, ChannelId) DO UPDATE SET CompletedAt = excluded.CompletedAt
+                """,
+                (guild_id, str(channel_id)),
+            )
+            await self.conn.commit()
+
+    async def channel_history(
+        self, guild_id: str, channel_id: str
+    ) -> dict[str, dict[str, dict[str, float]]]:
+        """Every stored value of one guild+channel, {week: {player: {metric:
+        value}}}, for the bulk name clean-up (bot/utils/name_scan.py)."""
+        out: dict[str, dict[str, dict[str, float]]] = {}
+        async with self.conn.execute(
+            """
+            SELECT WeekStart, PlayerName, MetricType, Value FROM WeeklyMetrics
+            WHERE GuildId = ? AND ChannelId = ?
+            """,
+            (guild_id, str(channel_id)),
+        ) as cursor:
+            async for row in cursor:
+                week = out.setdefault(row["WeekStart"], {})
+                week.setdefault(row["PlayerName"], {})[row["MetricType"]] = float(row["Value"])
+        return out
 
     async def set_name_suggestion_message(
         self, suggestion_ids: Iterable[int], message_id: int | str, channel_id: int | str
@@ -1794,8 +1975,8 @@ class Database:
         """Delete a server's metrics (one channel, or all of them); return rows removed.
 
         Usage counters are kept: they hold only counts per day, no player data.
-        The same channel(s)' learned name aliases and name suggestions go
-        too. Deleting the whole
+        The same channel(s)' learned name aliases, name suggestions and bulk
+        name clean-up state go too. Deleting the whole
         server also drops its FreeOcrLink rows.
         """
         if not guild_id:
@@ -1809,6 +1990,7 @@ class Database:
             cursor = await self.conn.execute(f"DELETE FROM WeeklyMetrics {where}", params)
             await self.conn.execute(f"DELETE FROM PlayerAlias {where}", params)
             await self.conn.execute(f"DELETE FROM NameSuggestion {where}", params)
+            await self.conn.execute(f"DELETE FROM NameBackfill {where}", params)
             if channel_id is None:
                 await self.conn.execute(
                     "DELETE FROM FreeOcrLink WHERE GuildId = ?", (guild_id,)
@@ -1822,6 +2004,7 @@ class Database:
             SELECT GuildId FROM WeeklyMetrics UNION SELECT GuildId FROM TriviaScore
             UNION SELECT GuildId FROM TriviaSettings UNION SELECT GuildId FROM GuildSettings
             UNION SELECT GuildId FROM PlayerAlias UNION SELECT GuildId FROM NameSuggestion
+            UNION SELECT GuildId FROM NameBackfill
             """
         ) as cursor:
             return {str(r["GuildId"]) for r in await cursor.fetchall()}
@@ -1900,6 +2083,7 @@ class Database:
                 "FreeOcrLink",
                 "PlayerAlias",
                 "NameSuggestion",
+                "NameBackfill",
             ):
                 await self.conn.execute(
                     f"DELETE FROM {table} WHERE GuildId = ?", (guild_id,)

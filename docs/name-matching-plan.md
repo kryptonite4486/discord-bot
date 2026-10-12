@@ -340,9 +340,11 @@ Upgrades come from several places: Discord purchases (`billing.py`
 It only looks at names that already exist in the channel; nothing is re-OCR'd.
 
 - **Misread pairs:** stored names that tiers 3–6 in Part 2 would match to each
-  other. The name with more rows is the target. Pairs with rows in the same
-  week are left out, because two names on one leaderboard in the same week are
-  two players. This is a stronger exclusion than the one at ingest.
+  other. The name with more rows is the target. Pairs with a value **for the
+  same metric in the same week** are left out, because two names on one
+  leaderboard are two players. (Corrected in step 6: the first draft left out
+  any pair with rows in the same week, but real misreads usually share a week
+  with their target under another dataset; see "As built (step 6)".)
 - **Renames:** name A's last week is directly followed by name B's first week,
   with the Part 4 stat evidence. Chains (A→B→C) collapse to the newest name.
 - Pairs already answered (positive or negative aliases) are skipped.
@@ -362,6 +364,109 @@ It only looks at names that already exist in the channel; nothing is re-OCR'd.
   `/admin rename-player` takes), not one per merge.
 - Every suggestion is a `NameSuggestion` row, so the review can be closed and
   reopened later with `/admin name-review`.
+
+### As built (step 6)
+- **Scanner:** `bot/utils/name_scan.py` `scan_history(history, aliases=,
+  rejected=, answered=, open_suggestions=, cap=)` is a pure function over
+  `Database.channel_history` (week → player → metric → value). It returns
+  `ScanPair`s in `NameSuggestion` terms (misread: `read` → `suggested`;
+  rename: old `suggested` → new `read`) with a band, plus counts.
+- **Misreads** reuse the matcher's constants and helpers (`match_key`,
+  `AUTO_MIN`, `AUTO_LEAD`, `SUGGEST_MIN`, `SHORT_KEY_MAX`, the numbers rule).
+  Tier 4 needs the model's pick, so it doesn't apply.
+  - **Same-week correction:** a pair is left out only when both names have
+    a value for the same metric in the same week. In the production dry run
+    50 of the 70 pairs found share a week with their target under another
+    metric (a member-card misread beside the right spelling on the VS board),
+    so the first draft's rule would have dropped most real misreads.
+  - **Continuity:** each of the variant's values is compared with the
+    target's nearest values for that metric the week before and the week
+    after (`plausibility.continuity`). Agreement adds `CONTINUITY_BONUS` to
+    a fuzzy score, as at ingest. A conflict drops a fuzzy pair and turns a
+    tier-3 pair into a tier-6 question.
+  - Several stored spellings sharing a key: as in `match_names`, only the
+    values can single out the target (the name with most rows), else tier 6.
+- **Bands:** `NameSuggestion.Confidence` (`normal` | `high`, new column,
+  default `normal`; upload-time suggestions stay `normal`). High needs all of:
+  tier 3 or 5, values that agree, the same digits, not a truncation (one key
+  the start or end of the other), and, for tier 5, the variant's weeks inside
+  the target's first..last weeks. The last rule was added after the dry run:
+  a fuzzy pair whose names follow one another may as well be a rename to a
+  similar name. Renames and tier 6 are never high.
+- **One-to-one:** greedy, high first, then tier, then score. A name is moved
+  by at most one pair, and a moved name is never a target. A target may take
+  several variants (one player misread several ways), but if two of them
+  share a slot, none of that target's pairs stays high. Names in open
+  suggestions aren't moved again.
+- **Renames:** misread variants count as their target. Then, week by week,
+  the names first seen that week are run through `detect_renames` against
+  the names last seen in the `RENAME_WEEKS` before it, over everything stored
+  that week (all datasets combined). Every compared starting metric must fit,
+  and the near-miss rule applies within that week. A name already given a
+  successor is dropped from later weeks' candidates, and an open rename
+  suggestion links its pair as at ingest.
+  - **Chains** collapse to the newest name: A→B, B→C are stored as A→C and
+    B→C (score: the weakest link). `name_renames.json` `bulk-rename-chain`
+    gives Tango→Victor and Uniform→Victor.
+  - **VS/Tech** still neither start nor veto a rename (`rename_fit` ignores
+    them), and they add no extra support either.
+- **Skipped:** pairs answered either way (`NameSuggestion` accepted/rejected,
+  in either direction), rejected pairs and positive aliases between the two
+  names, and "nobody stored" aliases for fuzzy tiers.
+- **Cap:** at most `MAX_SUGGESTIONS = 50` per pass: high misreads first, then
+  renames, then the rest by score. `over_cap` is reported, and a rescan after
+  answering finds the rest (open suggestions block their names).
+- **Trigger:** `NameBackfill (GuildId, ChannelId, CompletedAt)` is a new table
+  (not a `GuildSettings` column, which is per server). `bot/utils/name_backfill.py`
+  `queue_after_ingest` is called after the reply of `/ingest image`, `zip`,
+  `batch` and `text`. It creates a background task and never raises into
+  the ingest. The task checks the state and `auto_names`, then `run_pass`
+  takes a bot-wide lock (one pass at a time; the scan runs in a thread),
+  scans, stores the suggestions (`UploaderId` = the triggering uploader),
+  posts the summary, and records the pass. A failed scan leaves the state
+  unset, so the next ingest retries. A failed post still records the pass,
+  because the suggestions are in `/admin name-review`. `NAME_BACKFILL_ENABLED`
+  (default off) gates only the automatic pass.
+- **`/admin name-review rescan:true`** runs `run_pass(force=True)` with the
+  admin as uploader, and replies privately (no channel post).
+- **Review UI** (`bot/utils/name_review.py`):
+  - **Skip** is `names:sug:<id>:skip`. It stores nothing and replaces the
+    row with a disabled "skipped, still open" button.
+  - Pages became a cursor, `names:from:<channel>:<after id>` (**Next ▶**
+    after the last shown, **◀ Back to start**). With page numbers, answering
+    or skipping on one page pushed unseen suggestions past the next page.
+    Old `names:page:` buttons open the review from the start.
+  - The summary's **Review** is `names:review:<channel>`. Paging is open to
+    admins and to uploaders of open suggestions in the channel.
+  - **Merge all high-confidence** is `names:all:<channel>`. It covers the
+    high misreads the clicker `can_answer`, one at a time, each under its
+    suggestion lock. It stops at the first conflict, backup failure or
+    error, reports, and refreshes the page.
+- **One backup per review session:** `rename_with_alias(session=True)` skips
+  the backup when the same server took one in the last
+  `BACKUP_SESSION_SECONDS = 15 min` (in memory). Every suggestion answer uses
+  it (`merge_suggestion`); `/admin rename-player` still always takes one.
+- **Re-point instead of stale:** after any merge through `rename_with_alias`
+  (answers and `/admin rename-player`), `Database.repoint_name_suggestions`
+  points open suggestions naming the old name at the new one in the alias
+  channels, excluding the one being accepted. A pair that would name one
+  player twice, or duplicate an open pair, closes as stale. Accepting
+  Uniform→Victor before Tango→Uniform now turns the latter into Tango→Victor.
+- **Dry run** (a copy of the production database; 6 channels, 2–6 weeks,
+  100–225 names each; about 1 s per scan for 225 names):
+  - 12 high and 55 normal misread pairs, 3 renames, 0 chains, 0 over the cap.
+  - 5 pairs left out by the same-metric-same-week rule.
+  - The high pairs checked by hand were all plausible: an accent or symbol
+    misread, a doubled or dropped letter, or a pair whose datasets
+    complement each other in the same week.
+  - Normal pairs include likely different players, e.g. two names sharing a
+    long prefix and different suffixes. These are tier-6 questions, as
+    intended.
+  - One of the 3 renames looks doubtful: Power fell 9% while HQ rose by one,
+    which is inside the ±10% window.
+  - One excluded pair had the **same** value in the shared slot: the same
+    row read under two names from overlapping screenshots. It is left out;
+    see step 8.
 
 ## Part 6: measuring it (do this first)
 
@@ -406,6 +511,13 @@ false merges**, and acceptable latency.
 7. Roster prompt behind the flag. A/B it with the eval, then enable it for
    `auto_names` servers.
 8. Tune thresholds from production counters and accepted/rejected suggestions.
+   Open questions from step 6:
+   - A shared slot holding the **same** value under both names is a
+     duplicate read rather than two players. It could become a suggestion
+     merged with `on_conflict="keep_target"`.
+   - Renames could require Power not to fall while HQ rises.
+   - Watch the accept rate of high-confidence pairs before making
+     **Merge all** more prominent.
 
 Each step is its own branch, following the one-branch-per-feature convention.
 Update `FEATURE_NAMES` and the plan comparison in `docs/monetization-plan.md`
@@ -418,3 +530,5 @@ when `auto_names` ships.
 - Players are channel-specific; nothing matches across channels.
 - Only the uploader and server admins can answer suggestions.
 - Upgrading runs a one-off bulk clean-up over existing data in each channel.
+- The bulk clean-up excludes a pair only for a shared week **and metric**,
+  not any shared week (step 6).

@@ -607,7 +607,16 @@ class CustomIdTests(unittest.IsolatedAsyncioTestCase):
     def test_registered_on_the_bot(self) -> None:
         source = (ROOT / "bot" / "main.py").read_text()
         self.assertIn("add_dynamic_items(*name_review.DYNAMIC_ITEMS)", source)
-        self.assertEqual(set(nr.DYNAMIC_ITEMS), {nr.SuggestionButton, nr.ReviewPageButton})
+        self.assertEqual(
+            set(nr.DYNAMIC_ITEMS),
+            {
+                nr.SuggestionButton,
+                nr.ReviewCursorButton,
+                nr.ReviewPageButton,
+                nr.ReviewButton,
+                nr.MergeAllButton,
+            },
+        )
 
 
 # --- /admin name-review -------------------------------------------------------
@@ -649,35 +658,62 @@ class NameReviewTests(_DbCase):
         (msg,) = await self._review()
         self.assertTrue(msg["ephemeral"])
         self.assertIn("**5 open name suggestion(s)", msg["content"])
-        self.assertIn("(page 1/2)", msg["content"])
+        self.assertIn("(showing 1–4)", msg["content"])
         self.assertIn("uploaded by <@7>", msg["content"])
         rows = _rows(msg["view"])
         self.assertEqual(len(rows), nr.REVIEW_PAGE_SIZE + 1)
-        self.assertEqual(rows[0][0]["custom_id"], f"names:sug:{self.rows[1]['SuggestionId']}:yes")
-        self.assertEqual([b["custom_id"] for b in rows[-1]], [f"names:page:{C}:1"])
-        self.assertEqual((await self.db.get_name_suggestion(self.rows[0]["SuggestionId"]))["Status"], "stale")
-        content, view = await nr.review_page(self.db, G, C, 1)
-        self.assertIn("(page 2/2)", content)
+        sid = self.rows[1]["SuggestionId"]
+        # Yes, no and (in a review) skip.
         self.assertEqual(
-            [b["custom_id"] for b in _rows(view)[-1]], [f"names:page:{C}:0"]
+            [b["custom_id"] for b in rows[0]],
+            [f"names:sug:{sid}:yes", f"names:sug:{sid}:no", f"names:sug:{sid}:skip"],
         )
+        last_shown = self.rows[4]["SuggestionId"]
+        # The next page starts after the last suggestion shown (a cursor).
+        self.assertEqual([b["custom_id"] for b in rows[-1]], [f"names:from:{C}:{last_shown}"])
+        self.assertEqual((await self.db.get_name_suggestion(self.rows[0]["SuggestionId"]))["Status"], "stale")
+        content, view = await nr.review_page(self.db, G, C, last_shown)
+        self.assertIn("(showing 5–5)", content)
+        self.assertIn("PlayerFx", content)
+        self.assertEqual(
+            [b["custom_id"] for b in _rows(view)[-1]], [f"names:from:{C}:0"]
+        )
+        # Answering everything on the first page doesn't push the rest off it.
+        for row in self.rows[1:5]:
+            await self.db.resolve_name_suggestion(row["SuggestionId"], "rejected")
+        content, _ = await nr.review_page(self.db, G, C, last_shown)
+        self.assertIn("PlayerFx", content)
+        # A cursor past the end starts over.
+        content, _ = await nr.review_page(self.db, G, C, 10_000)
+        self.assertIn("**1.**", content)
 
     async def test_other_channel_and_empty(self) -> None:
         (msg,) = await self._review(SimpleNamespace(id=200))
         self.assertIn("No open name suggestions in <#200>", msg["content"])
         self.assertNotIn("view", msg)
 
-    async def test_page_button_needs_admin(self) -> None:
+    async def test_page_button_needs_admin_or_uploader(self) -> None:
         response = _Response()
         inter = SimpleNamespace(
             client=SimpleNamespace(db=self.db), guild_id=int(G),
             permissions=SimpleNamespace(administrator=False), response=response,
+            user=SimpleNamespace(id=OTHER),
         )
-        await nr.ReviewPageButton(C, 1).callback(inter)  # type: ignore[arg-type]
-        self.assertIn("administrator", response.messages[0])
+        await nr.ReviewCursorButton(C, 0).callback(inter)  # type: ignore[arg-type]
+        self.assertEqual(response.messages, [nr.REVIEW_DENIED_MESSAGE])
         inter.permissions.administrator = True
-        await nr.ReviewPageButton(C, 1).callback(inter)  # type: ignore[arg-type]
+        await nr.ReviewCursorButton(C, 0).callback(inter)  # type: ignore[arg-type]
         self.assertIsNotNone(response.edited_view)
+        # The uploader of open suggestions there may page through them too.
+        uploader = _Response()
+        inter.permissions.administrator, inter.user.id, inter.response = False, UPLOADER, uploader
+        await nr.ReviewCursorButton(C, 0).callback(inter)  # type: ignore[arg-type]
+        self.assertIsNotNone(uploader.edited_view)
+        # The first build's page buttons open the review from the start.
+        legacy = _Response()
+        inter.response = legacy
+        await nr.ReviewPageButton(C, 1).callback(inter)  # type: ignore[arg-type]
+        self.assertIsNotNone(legacy.edited_view)
 
     async def test_gated_by_auto_names(self) -> None:
         (check,) = [c for c in Admin.name_review.checks if getattr(c, "feature", None)]
