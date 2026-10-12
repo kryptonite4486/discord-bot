@@ -51,7 +51,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from bot.utils.names import lookalike_key, reconcile_names  # noqa: E402
+from bot.utils.names import lookalike_key, match_names, reconcile_names  # noqa: E402
 
 SAMPLES_DIR = ROOT / "samples"
 ROSTER_PATH = SAMPLES_DIR / "roster.json"
@@ -188,9 +188,28 @@ def _baseline(request: MatchRequest) -> Mapping[str, Any]:
     return reconcile_names(request.read_names, request.roster)
 
 
-# Register new matchers here, e.g. "scored": _scored.
+def _scored(request: MatchRequest) -> Mapping[str, Any]:
+    """The auto_names matcher (``match_names``) with value continuity."""
+    values: dict[str, dict[str, float]] = {}
+    for row in request.reads:
+        values.setdefault(row.player, {})[row.metric] = row.value
+    matches = match_names(
+        request.read_names, request.roster, values=values, last_values=request.last_values
+    )
+    return {
+        read: {
+            "final_name": m.final,
+            "tier": m.tier,
+            "suggestion": m.candidate if m.kind == "suggest" else None,
+        }
+        for read, m in matches.items()
+    }
+
+
+# Register new matchers here.
 MATCHERS: dict[str, Matcher] = {
     "baseline": _baseline,
+    "scored": _scored,
 }
 
 

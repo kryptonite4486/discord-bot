@@ -6,8 +6,10 @@ import asyncio
 import logging
 import tempfile
 import time
-from collections.abc import Awaitable, Callable, Sequence
-from datetime import datetime, timezone
+from collections import Counter
+from collections.abc import Awaitable, Callable, Iterable, Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 import discord
@@ -15,7 +17,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot.config import DATASET_KINDS, resolve_metric
-from bot.ocr import VisionOCR, extract_metrics_from_image
+from bot.ocr import OCRResult, VisionOCR, extract_metrics_from_image
 from bot.ocr.vision import VisionOCRError
 from bot.utils.abuse import ensure_ocr_allowed
 from bot.utils.archive import (
@@ -31,8 +33,13 @@ from bot.utils.guild import (
     guild_id_from_interaction,
 )
 from bot.utils.fair_queue import FairQueue
-from bot.utils.names import reconcile_names
-from bot.utils.tiers import ensure_channel, requires_feature
+from bot.utils.names import (
+    applied_renames,
+    match_names,
+    reconcile_names,
+    suggested_names,
+)
+from bot.utils.tiers import ensure_channel, lowest_tier_with, requires_feature
 from bot.utils.plausibility import check_batch
 from bot.utils.parsing import (
     format_value,
@@ -106,6 +113,46 @@ def quota_exhausted_message(used: int, limit: int) -> str:
 def _summary_head(summary: str) -> str:
     """Batch header + outcome line(s), without the per-file breakdown."""
     return summary.split("\n\n**Per file:**", 1)[0]
+
+
+# Weeks of history name matching compares values with, and treats as the
+# roster when looking for players missing from a batch (plan Part 1 uses 8).
+NAME_HISTORY_WEEKS = 8
+
+
+@dataclass
+class NameResolution:
+    """Batch-wide outcome of name matching, applied to every image before saving."""
+
+    renames: dict[str, str] = field(default_factory=dict)  # read -> stored name
+    suggestions: dict[str, str] = field(default_factory=dict)  # read -> stored name to confirm
+    # Free plan (shadow mode): reads the auto_names matcher would have matched.
+    missed: int = 0
+
+    def alerts_for(self, reads: Iterable[str], shown: set[str]) -> list[str]:
+        """🔤/❓ lines for ``reads``, each read once per batch (``shown`` tracks it)."""
+        lines: list[str] = []
+        for read in dict.fromkeys(reads):
+            if read in shown:
+                continue
+            if read in self.renames:
+                lines.append(f"🔤 matched `{read}` → `{self.renames[read]}`")
+            elif read in self.suggestions:
+                lines.append(f"❓ `{read}` may be `{self.suggestions[read]}`")
+            else:
+                continue
+            shown.add(read)
+        return lines
+
+    def upsell_line(self) -> str | None:
+        if not self.missed:
+            return None
+        plan = lowest_tier_with("auto_names").name
+        n = self.missed
+        return (
+            f"🔒 {n} more name{'s' if n != 1 else ''} could have been matched to "
+            f"stored players automatically on the **{plan}** plan. See `/premium`."
+        )
 
 
 class Ingest(commands.Cog):
@@ -872,17 +919,17 @@ class Ingest(commands.Cog):
         channel_id = channel_id_from_interaction(interaction)
         week_start = await self._default_week(week, guild_id)
         try:
-            count = await self._ingest_pasted(
+            count, notes = await self._ingest_pasted(
                 guild_id, channel_id, dataset.value, data, week_start
             )
         except Exception as exc:
             log.exception("Text ingest failed")
             await interaction.followup.send(f"Failed: `{exc}`", ephemeral=True)
             return
-        await interaction.followup.send(
-            f"Ingested **{count}** metric row(s) for `{week_start}` ({dataset.value}).",
-            ephemeral=True,
+        text = "\n".join(
+            [f"Ingested **{count}** metric row(s) for `{week_start}` ({dataset.value}).", *notes]
         )
+        await self._send_long_followup(interaction, text, ephemeral=True)
 
     async def _ingest_pasted(
         self,
@@ -891,7 +938,12 @@ class Ingest(commands.Cog):
         dataset: str,
         data: str,
         week_start: str,
-    ) -> int:
+    ) -> tuple[int, list[str]]:
+        """Save pasted rows; return (rows saved, 🔤/❓/🔒 name-matching lines).
+
+        Pasted names go through the same matching as screenshots: typed
+        names have typos too.
+        """
         rows = parse_pasted_rows(data)
         payload: list[tuple[str, str, str, float]] = []
 
@@ -916,9 +968,22 @@ class Ingest(commands.Cog):
                 name = " ".join(row[:-1])
                 payload.append((week_start, name, metric, parse_numeric_value(value)))
 
-        return await self.bot.db.upsert_metrics(
-            guild_id, payload, channel_id=channel_id
+        reads = [name.strip() for _, name, _, _ in payload]
+        resolution = await self._resolve_names(
+            guild_id,
+            channel_id,
+            week_start,
+            [(read, metric, value, None) for read, (_, _, metric, value) in zip(reads, payload)],
         )
+        payload = [
+            (week, resolution.renames.get(read, read), metric, value)
+            for read, (week, _, metric, value) in zip(reads, payload)
+        ]
+        count = await self.bot.db.upsert_metrics(guild_id, payload, channel_id=channel_id)
+        notes = resolution.alerts_for(reads, set())
+        if upsell := resolution.upsell_line():
+            notes.append(upsell)
+        return count, notes
 
     async def _process_attachments(
         self,
@@ -978,6 +1043,12 @@ class Ingest(commands.Cog):
         notes: Sequence[str],
         truncated: str,
     ) -> str:
+        """OCR every image, match names across the whole batch, then save.
+
+        Names are matched once over all images rather than per screenshot:
+        scrolling screenshots of one leaderboard share a roster, so a stored
+        name read exactly on any of them can't also be another row's misread.
+        """
         engine_label = self._ocr.label
 
         log.info(
@@ -992,6 +1063,70 @@ class Ingest(commands.Cog):
             [img.filename for img in images],
         )
 
+        # Users only hear about their own server's requests, never others':
+        # waiting behind another server says nothing at all.
+        async def on_queued(own_ahead: int) -> None:
+            if progress is not None and own_ahead:
+                await progress(0, len(images), f"{own_ahead} queued ahead")
+
+        # Paid plans get a bigger share of OCR turns (Standard when not enforced).
+        tiers = getattr(self.bot, "tiers", None)
+        priority = await tiers.queue_priority(guild_id) if tiers is not None else 0
+
+        # 1. OCR, holding a queue slot only for the vision model's work.
+        read: list[tuple[int, ImageSource, OCRResult | Exception]] = []
+        queued_at = time.monotonic()
+        started_at: float | None = None
+        try:
+            async with self.ocr_queue.slot(
+                guild_id, priority=priority, on_queued=on_queued
+            ):
+                started_at = time.monotonic()
+                for index, image in enumerate(images, start=1):
+                    if progress is not None:
+                        await progress(index, len(images), image.filename)
+                    try:
+                        result = await self._ocr_attachment(image, kind)
+                    except Exception as exc:
+                        if isinstance(exc, VisionOCRError):
+                            log.error("OCR failed for %s: %s", image.filename, exc)
+                        else:
+                            log.exception("OCR failed for %s", image.filename)
+                        read.append((index, image, exc))
+                        continue
+                    read.append((index, image, result))
+                    log.info(
+                        "OCR batch progress %d/%d file=%s rows=%d",
+                        index,
+                        len(images),
+                        image.filename,
+                        len(result.metrics),
+                    )
+        finally:
+            await self._record_usage(
+                guild_id,
+                queued_at=queued_at,
+                started_at=started_at,
+                images=len(read),
+                failed=sum(1 for _, _, r in read if isinstance(r, Exception)),
+            )
+
+        # 2. Match every read name in the batch at once.
+        rows = [
+            (m.player_name, m.metric_type, m.value, getattr(m, "model_match", None))
+            for _, _, r in read
+            if isinstance(r, OCRResult)
+            for m in r.metrics
+        ]
+        try:
+            resolution = await self._resolve_names(guild_id, channel_id, week_start, rows)
+        except Exception:
+            # Saving under the names as read loses nothing; a split can be
+            # fixed with /admin rename-player.
+            log.exception("Name matching failed; saving names as read (guild=%s)", guild_id)
+            resolution = NameResolution()
+
+        # 3. Check and save each image.
         header = [
             f"**OCR batch** — {len(images)} image(s), engine `{engine_label}`, "
             f"`{kind}` → week `{week_start}`",
@@ -1004,75 +1139,41 @@ class Ingest(commands.Cog):
         saved = 0
         empty = 0
         failed: list[str] = []
-
-        # Users only hear about their own server's requests, never others':
-        # waiting behind another server says nothing at all.
-        async def on_queued(own_ahead: int) -> None:
-            if progress is not None and own_ahead:
-                await progress(0, len(images), f"{own_ahead} queued ahead")
-
-        # Paid plans get a bigger share of OCR turns (Standard when not enforced).
-        tiers = getattr(self.bot, "tiers", None)
-        priority = await tiers.queue_priority(guild_id) if tiers is not None else 0
-
-        queued_at = time.monotonic()
-        started_at: float | None = None
-        try:
-            async with self.ocr_queue.slot(
-                guild_id, priority=priority, on_queued=on_queued
-            ):
-                started_at = time.monotonic()
-                for index, image in enumerate(images, start=1):
-                    if progress is not None:
-                        await progress(index, len(images), image.filename)
-                    try:
-                        detail, count, names, alerts = await self._process_attachment(
-                            image, kind, week_start, guild_id, channel_id
-                        )
-                    except Exception as exc:
-                        if isinstance(exc, VisionOCRError):
-                            log.error("OCR ingest failed for %s: %s", image.filename, exc)
-                        else:
-                            log.exception("OCR ingest failed for %s", image.filename)
-                        failed.append(image.filename)
-                        per_file.append(
-                            f"• `{image.filename}` — ❌ **failed** ({engine_label})"
-                        )
-                        sections.append(
-                            f"### {index}/{len(images)} — `{image.filename}`\n"
-                            f"**OCR failed** (`{engine_label}`): `{exc}`"
-                        )
-                        continue
-                    total_rows += count
-                    players.update(names)
-                    if count:
-                        saved += 1
-                        status = f"**{count}** row(s)"
-                    else:
-                        empty += 1
-                        status = "⚠️ no players found"
-                    per_file.append(
-                        f"• `{image.filename}` — {status}"
-                        + "".join(f"\n  {a}" for a in alerts)
-                    )
-                    sections.append(
-                        f"### {index}/{len(images)} — `{image.filename}`\n{detail}"
-                    )
-                    log.info(
-                        "OCR batch progress %d/%d file=%s rows=%d",
-                        index,
-                        len(images),
-                        image.filename,
-                        count,
-                    )
-        finally:
-            await self._record_usage(
-                guild_id,
-                queued_at=queued_at,
-                started_at=started_at,
-                images=saved + empty + len(failed),
-                failed=len(failed),
+        shown: set[str] = set()
+        for index, image, outcome in read:
+            if isinstance(outcome, Exception):
+                failed.append(image.filename)
+                per_file.append(f"• `{image.filename}` — ❌ **failed** ({engine_label})")
+                sections.append(
+                    f"### {index}/{len(images)} — `{image.filename}`\n"
+                    f"**OCR failed** (`{engine_label}`): `{outcome}`"
+                )
+                continue
+            try:
+                detail, count, names, alerts = await self._save_result(
+                    image, outcome, week_start, guild_id, channel_id, resolution, shown
+                )
+            except Exception as exc:
+                log.exception("Saving OCR rows failed for %s", image.filename)
+                failed.append(image.filename)
+                per_file.append(f"• `{image.filename}` — ❌ **failed** (saving)")
+                sections.append(
+                    f"### {index}/{len(images)} — `{image.filename}`\n"
+                    f"**Saving failed**: `{exc}`"
+                )
+                continue
+            total_rows += count
+            players.update(names)
+            if count:
+                saved += 1
+                status = f"**{count}** row(s)"
+            else:
+                empty += 1
+                status = "⚠️ no players found"
+            per_file.append(
+                f"• `{image.filename}` — {status}" + "".join(f"\n  {a}" for a in alerts)
             )
+            sections.append(f"### {index}/{len(images)} — `{image.filename}`\n{detail}")
 
         summary_line = (
             f"Batch complete: **{total_rows}** metric row(s) across "
@@ -1083,14 +1184,123 @@ class Ingest(commands.Cog):
         if failed:
             names = ", ".join(f"`{PurePosixPath(f).name}`" for f in failed)
             retry_lines = [f"Re-upload the failed image(s): {names}"]
+        upsell = resolution.upsell_line()
         file_rollups = "\n".join(per_file)
         note_lines = [f"⚠️ {n}" for n in notes]
         return "\n".join(
             header
             + [summary_line, *retry_lines, truncated, *note_lines]
+            + ([upsell] if upsell else [])
             + ["", "**Per file:**", file_rollups, ""]
             + sections
         ).strip()
+
+    async def _auto_names(self, guild_id: str) -> bool:
+        """Whether this server gets the auto_names matcher (always, while
+        tiers aren't enforced or without a tier service)."""
+        tiers = getattr(self.bot, "tiers", None)
+        if tiers is None:
+            return True
+        allowed, _ = await tiers.check_feature(guild_id, "auto_names")
+        return allowed
+
+    async def _name_aliases(self, guild_id: str, channel_id: str) -> dict[str, str | None]:
+        """This channel's learned aliases (PlayerAlias), for tier 2."""
+        return await self.bot.db.player_aliases(guild_id, channel_id)
+
+    async def _resolve_names(
+        self,
+        guild_id: str,
+        channel_id: str,
+        week_start: str,
+        rows: Sequence[tuple[str, str, float, str | None]],
+    ) -> NameResolution:
+        """
+        Match one batch's read names (``rows``: name, metric, value, model's
+        pick) to the players stored in this channel.
+
+        Servers with auto_names get match_names; others keep reconcile_names,
+        and match_names runs in shadow mode only to count what it would have
+        added (the upsell line). Nothing here looks outside this channel.
+        """
+        if not rows:
+            return NameResolution()
+        db = self.bot.db
+        known = await db.player_name_counts(guild_id, channel_id)
+        reads = [name for name, _, _, _ in rows]
+        premium = await self._auto_names(guild_id)
+        free = reconcile_names(reads, known)
+        if not known:
+            return NameResolution(renames=free)
+
+        values: dict[str, dict[str, float]] = {}
+        model_matches: dict[str, str | None] = {}
+        for name, metric, value, picked in rows:
+            values.setdefault(name, {})[metric] = value
+            if picked:
+                model_matches[name] = picked
+        since = (
+            date.fromisoformat(week_start) - timedelta(weeks=NAME_HISTORY_WEEKS)
+        ).isoformat()
+        last_values: dict[str, dict[str, float]] = {}
+        week_values: dict[str, dict[str, float]] = {}
+        for metric in sorted({metric for _, metric, _, _ in rows}):
+            last = await db.last_metric_values(
+                guild_id, channel_id, metric, before_week=week_start, since_week=since
+            )
+            for name, value in last.items():
+                last_values.setdefault(name, {})[metric] = value
+            for row in await db.get_week_metrics(
+                guild_id, week_start, metric, channel_id=channel_id
+            ):
+                week_values.setdefault(row["PlayerName"], {})[metric] = float(row["Value"])
+        aliases = await self._name_aliases(guild_id, channel_id)
+        matches = await asyncio.to_thread(
+            match_names,
+            reads,
+            known,
+            aliases=aliases,
+            model_matches=model_matches,
+            values=values,
+            last_values=last_values,
+            week_values=week_values,
+        )
+
+        if premium:
+            resolution = NameResolution(
+                renames=applied_renames(matches), suggestions=suggested_names(matches)
+            )
+        else:
+            missed = sum(
+                1 for read, m in matches.items() if m.applied and free.get(read) != m.final
+            )
+            resolution = NameResolution(renames=free, missed=missed)
+        log.info(
+            "Name matching guild=%s channel=%s mode=%s reads=%d tiers=%s "
+            "applied=%d suggested=%d missed_on_free=%d",
+            guild_id,
+            channel_id,
+            "auto_names" if premium else "free+shadow",
+            len(matches),
+            dict(Counter(m.kind for m in matches.values())),
+            len(resolution.renames),
+            len(resolution.suggestions),
+            resolution.missed,
+        )
+        if resolution.renames:
+            log.info("Matched names to stored players: %s", resolution.renames)
+        try:
+            await db.add_usage(
+                guild_id,
+                datetime.now(timezone.utc).date().isoformat(),
+                {
+                    "names_auto": len(resolution.renames),
+                    "names_suggested": len(resolution.suggestions),
+                },
+            )
+        except Exception:
+            log.exception("Failed to record name-matching usage for guild %s", guild_id)
+        return resolution
 
     async def _record_usage(
         self,
@@ -1161,92 +1371,91 @@ class Ingest(commands.Cog):
         if len(chunks) > 8:
             await send(f"_…truncated {len(chunks) - 8} more chunk(s)._")
 
-    async def _process_attachment(
-        self,
-        source: ImageSource,
-        kind: str,
-        week_start: str,
-        guild_id: str,
-        channel_id: str,
-    ) -> tuple[str, int, set[str], list[str]]:
+    async def _ocr_attachment(self, source: ImageSource, kind: str) -> OCRResult:
+        """Read one screenshot with the vision model (nothing is saved)."""
         with tempfile.NamedTemporaryFile(suffix=source.suffix, delete=False) as tmp:
             tmp_path = Path(tmp.name)
-
         try:
             await asyncio.to_thread(tmp_path.write_bytes, source.data)
-            result = await asyncio.to_thread(
+            return await asyncio.to_thread(
                 extract_metrics_from_image,
                 tmp_path,
                 kind=kind,  # type: ignore[arg-type]
                 ocr=self._ocr,
                 source_name=source.filename,
             )
-
-            # Map misread names (case, look-alike characters, stray symbols) to
-            # players already stored in this channel, so history isn't split.
-            known = await self.bot.db.player_name_counts(guild_id, channel_id)
-            renames = reconcile_names((m.player_name for m in result.metrics), known)
-            for m in result.metrics:
-                m.player_name = renames.get(m.player_name, m.player_name)
-            if renames:
-                log.info("Matched OCR names to stored players in %s: %s", source.filename, renames)
-
-            payload = [
-                (week_start, m.player_name, m.metric_type, m.value)
-                for m in result.metrics
-            ]
-            # Check against stored history before saving, so this upload's own
-            # rows don't become the reference.
-            by_metric: dict[str, dict[str, float]] = {}
-            for m in result.metrics:
-                by_metric.setdefault(m.metric_type, {})[m.player_name] = m.value
-            alerts = [
-                f"🚩 {alert}"
-                for metric_type, values in by_metric.items()
-                for alert in await check_batch(
-                    self.bot.db,
-                    guild_id,
-                    channel_id,
-                    week_start,
-                    metric_type,
-                    values,
-                )
-            ]
-            alerts.extend(
-                f"🔤 matched `{read}` → `{stored}`" for read, stored in renames.items()
-            )
-            count = await self.bot.db.upsert_metrics(
-                guild_id, payload, channel_id=channel_id
-            )
-            names = {m.player_name for m in result.metrics}
-
-            lines = [
-                f"**OCR ingest complete** (`{self._ocr.label}` / `{result.kind}` → week `{week_start}`)",
-                f"Saved **{count}** metric row(s) from **{len(names)}** player(s).",
-                *alerts,
-                "",
-            ]
-            for m in result.metrics[:20]:
-                lines.append(
-                    f"• {m.player_name} — {m.metric_type}: "
-                    f"{format_value(m.metric_type, m.value)}"
-                )
-            if len(result.metrics) > 20:
-                lines.append(f"_…and {len(result.metrics) - 20} more_")
-            for w in result.warnings:
-                lines.append(f"⚠️ {w}")
-            log.info(
-                "OCR saved %d rows kind=%s week=%s guild=%s channel=%s file=%s",
-                count,
-                result.kind,
-                week_start,
-                guild_id,
-                channel_id,
-                source.filename,
-            )
-            return "\n".join(lines), count, names, alerts
         finally:
             tmp_path.unlink(missing_ok=True)
+
+    async def _save_result(
+        self,
+        source: ImageSource,
+        result: OCRResult,
+        week_start: str,
+        guild_id: str,
+        channel_id: str,
+        resolution: NameResolution,
+        shown: set[str],
+    ) -> tuple[str, int, set[str], list[str]]:
+        """Apply the batch's name matches to one image's rows, check them
+        against stored history, and save them. Returns (detail, rows saved,
+        player names, alert lines)."""
+        reads = [m.player_name for m in result.metrics]
+        for m in result.metrics:
+            m.player_name = resolution.renames.get(m.player_name, m.player_name)
+
+        payload = [
+            (week_start, m.player_name, m.metric_type, m.value)
+            for m in result.metrics
+        ]
+        # Check against stored history before saving, so this upload's own
+        # rows don't become the reference.
+        by_metric: dict[str, dict[str, float]] = {}
+        for m in result.metrics:
+            by_metric.setdefault(m.metric_type, {})[m.player_name] = m.value
+        alerts = [
+            f"🚩 {alert}"
+            for metric_type, values in by_metric.items()
+            for alert in await check_batch(
+                self.bot.db,
+                guild_id,
+                channel_id,
+                week_start,
+                metric_type,
+                values,
+            )
+        ]
+        alerts.extend(resolution.alerts_for(reads, shown))
+        count = await self.bot.db.upsert_metrics(
+            guild_id, payload, channel_id=channel_id
+        )
+        names = {m.player_name for m in result.metrics}
+
+        lines = [
+            f"**OCR ingest complete** (`{self._ocr.label}` / `{result.kind}` → week `{week_start}`)",
+            f"Saved **{count}** metric row(s) from **{len(names)}** player(s).",
+            *alerts,
+            "",
+        ]
+        for m in result.metrics[:20]:
+            lines.append(
+                f"• {m.player_name} — {m.metric_type}: "
+                f"{format_value(m.metric_type, m.value)}"
+            )
+        if len(result.metrics) > 20:
+            lines.append(f"_…and {len(result.metrics) - 20} more_")
+        for w in result.warnings:
+            lines.append(f"⚠️ {w}")
+        log.info(
+            "OCR saved %d rows kind=%s week=%s guild=%s channel=%s file=%s",
+            count,
+            result.kind,
+            week_start,
+            guild_id,
+            channel_id,
+            source.filename,
+        )
+        return "\n".join(lines), count, names, alerts
 
 
 async def setup(bot: commands.Bot) -> None:

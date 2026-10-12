@@ -26,6 +26,7 @@ from bot.cogs.ops import (  # noqa: E402
 from bot.cogs.premium import TABLE_WIDTH, format_premium  # noqa: E402
 from bot.cogs.reports import ReportScope, Reports  # noqa: E402
 from bot.db import Database  # noqa: E402
+from bot.ocr import OCRResult  # noqa: E402
 from bot.reporting import charts  # noqa: E402
 from bot.utils.archive import ImageSource  # noqa: E402
 from bot.utils.tiers import (  # noqa: E402
@@ -267,11 +268,16 @@ class QuotaBatchTests(_DbCase):
         cog = self._cog(tiers)
         processed = []
 
-        async def fake_process(image, *args):
+        async def fake_ocr(image, kind):
             processed.append(image.filename)
+            return OCRResult(kind=kind, metrics=[], raw_text="", warnings=[])
+
+        async def fake_save(*args):
             return "detail", 1, {"P"}, []
 
-        with patch.object(cog, "_process_attachment", side_effect=fake_process):
+        with patch.object(cog, "_ocr_attachment", side_effect=fake_ocr), patch.object(
+            cog, "_save_result", side_effect=fake_save
+        ):
             summary = await cog._process_attachments(self._images(5), "kills", "w", "g1", "c")
         self.assertEqual(processed, ["s0.png", "s1.png", "s2.png"])
         self.assertIn("Weekly screenshot limit: 2 image(s) not processed", summary)
@@ -282,7 +288,7 @@ class QuotaBatchTests(_DbCase):
         tiers = Tiers(self.db, enforced=True)
         await self.db.add_usage("g1", quota_week_start().isoformat(), {"ocr_images": 25})
         cog = self._cog(tiers)
-        with patch.object(cog, "_process_attachment", side_effect=AssertionError("ran")):
+        with patch.object(cog, "_ocr_attachment", side_effect=AssertionError("ran")):
             summary = await cog._process_attachments(self._images(2), "kills", "w", "g1", "c")
         self.assertIn("has used its **25** screenshots for this week", summary)
 

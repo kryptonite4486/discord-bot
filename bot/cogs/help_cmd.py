@@ -88,6 +88,9 @@ Lookalike screens: General vs Arena (member cards) and Power vs Kills (leaderboa
 The bot flags (🚩) likely mistakes: Arena Power above total Power in the same week
 (misread) or equal to it for many players (mix-up), Power collapsing or jumping
 5x+ week over week (e.g. a dropped decimal), or Kills going down or jumping 5x+.
+Misread names are saved under the stored player's spelling (🔤). On Alliance and
+Command, close misspellings are matched too, and unsure ones are listed (❓) for
+`/admin rename-player`.
 """
 
 

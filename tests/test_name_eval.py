@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from bot.utils.names import reconcile_names  # noqa: E402
+from bot.utils.names import match_names, reconcile_names  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures"
 
@@ -177,6 +177,34 @@ class MisreadCorpusTests(unittest.TestCase):
             with self.subTest(read=c["read"]):
                 got = reconcile_names([c["read"]], c["stored_candidates"]).get(c["read"])
                 self.assertIn(got, {None, c["expected"]})
+
+
+class ScoredMatcherTests(unittest.TestCase):
+    """The auto_names matcher against the gating metric (plan Part 6): no
+    false merges on the misread corpus or either OCR cache, and better than
+    today's matcher."""
+
+    def test_misread_corpus(self) -> None:
+        data = json.loads((FIXTURES / "name_misreads.json").read_text(encoding="utf-8"))
+        right = baseline = 0
+        for case in data["cases"]:
+            read, stored, expected = case["read"], case["stored_candidates"], case["expected"]
+            m = match_names([read], stored)[read]
+            got = m.final if m.applied else None
+            with self.subTest(read=read):
+                self.assertIn(got, {None, expected})
+            if not case.get("uncertain"):
+                right += got == expected
+                baseline += reconcile_names([read], stored).get(read) == expected
+        self.assertGreater(right, baseline)
+
+    def test_ocr_caches(self) -> None:
+        for cache in (eval_names.CACHE_DIR, eval_names.SYNTHETIC_CACHE_DIR):
+            with self.subTest(cache=cache.name):
+                scored = eval_names.summarize(eval_names.evaluate_cache("scored", cache))
+                baseline = eval_names.summarize(eval_names.evaluate_cache("baseline", cache))
+                self.assertEqual(scored.false_merges, 0)
+                self.assertGreaterEqual(scored.accuracy, baseline.accuracy)
 
 
 class RenameFixtureTests(unittest.TestCase):

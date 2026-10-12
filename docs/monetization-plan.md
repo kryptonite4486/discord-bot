@@ -87,6 +87,7 @@ The unit of sale is **one Discord server**, which is usually one alliance. Allia
 | PNG charts | Watermarked | ✅ | ✅ |
 | Mix-up flags (plausibility checks) | ✅ | ✅ | ✅ |
 | `/admin duplicates`, `rename-player` | — | ✅ | ✅ |
+| Automatic name matching (`auto_names`) | — | ✅ | ✅ |
 | CSV/JSON export | — | ✅ | ✅ |
 | Scheduled weekly report post *(new)* | — | — | ✅ |
 | Server-wide (multi-channel) scope reports | — | — | ✅ |

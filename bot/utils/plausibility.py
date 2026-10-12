@@ -45,6 +45,12 @@ MIN_FLAGGED_ROWS = 3
 MIN_FLAGGED_SHARE = 0.3
 # Players named in an "Arena above total Power" warning.
 MAX_LISTED_PLAYERS = 5
+# Name matching (bot/utils/names.py): a candidate whose last Power or Arena
+# Power is within 40% of the new value supports the match; further off casts
+# doubt on it (the match is only suggested). Most weeks' growth is well
+# inside 40%; the rare bigger jump just costs a suggestion, not a merge.
+CONTINUITY_TOLERANCE = 0.40
+CONTINUITY_METRICS = frozenset({"Power", "ArenaPower"})
 
 
 @dataclass(frozen=True)
@@ -91,6 +97,27 @@ RULES: dict[str, tuple[_Rule, ...]] = {
 
 # Same-week pair: uploading either metric checks it against the other.
 _ARENA_PAIR = {"ArenaPower": "Power", "Power": "ArenaPower"}
+
+
+def continuity(metric_type: str, value: float, reference: float | None) -> str | None:
+    """
+    Does ``value`` look like the same player as a stored ``reference``?
+
+    "conflict" when one of the over-time RULES would flag it (Power collapsing
+    or jumping 5x+, Kills going down or jumping 5x+); for Power and Arena
+    Power, "agree" within CONTINUITY_TOLERANCE and "doubt" outside it; else
+    None (no evidence). Used to tell apart similar names such as
+    ``TRACEofBUFFALO`` and ``GRACEofBUFFALO``.
+    """
+    if reference is None:
+        return None
+    for rule in RULES.get(metric_type, ()):
+        if rule.reference_metric == metric_type and rule.flagged(value, reference):
+            return "conflict"
+    if metric_type in CONTINUITY_METRICS and reference > 0:
+        close = abs(value - reference) <= reference * CONTINUITY_TOLERANCE
+        return "agree" if close else "doubt"
+    return None
 
 
 def _enough(flagged: int, compared: int) -> bool:

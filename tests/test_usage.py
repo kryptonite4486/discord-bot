@@ -111,6 +111,12 @@ class UsageReportTests(unittest.TestCase):
         total = next(line for line in lines if line.startswith("Total"))
         self.assertIn(" 25 ", total)
         self.assertIn("Busiest day: **2026-10-05** with **20** images", text)
+        self.assertNotIn("Names:", text)
+
+    def test_name_matching_counters(self) -> None:
+        by_guild = {"1": {"ocr_images": 4, "names_auto": 3, "names_suggested": 1}}
+        text = format_usage_report(7, by_guild, [], {})
+        self.assertIn("Names: **3** matched to stored players automatically, **1** suggested.", text)
 
     def test_many_servers_stay_under_message_limit(self) -> None:
         by_guild = {
