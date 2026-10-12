@@ -16,7 +16,8 @@ from bot.utils.backup import (
     prune_older_than,
     sync_offsite,
 )
-from bot.utils.names import group_variants, lookalike_key
+from bot.utils.name_review import rename_with_alias, review_page
+from bot.utils.names import group_variants
 from bot.utils.parsing import chunk_message
 from bot.utils.tiers import FeatureLocked, requires_feature
 from bot.utils.guild import (
@@ -224,32 +225,34 @@ class Admin(commands.Cog):
             )
             return
 
-        backup_note = "⚠️ No backup taken (backups are disabled)."
-        if getattr(self.bot, "backups_enabled", False):
-            settings = self.bot.settings
-            try:
-                path = await create_backup(
-                    self.bot.db, settings.backup_dir, "manual", keep=settings.backup_keep
-                )
-            except Exception as exc:
-                log.exception("Backup before rename failed")
-                await interaction.followup.send(
-                    f"Rename cancelled: the safety backup failed (`{exc}`).",
-                    ephemeral=True,
-                )
-                return
-            backup_note = f"Backup saved first: `{path.name}`."
-
-        try:
-            result = await self.bot.db.rename_player(
-                guild_id, old_name, new_name, channel_id=channel_id, on_conflict=mode
+        # The rename, then (tier 2 of name matching) the alias that makes the
+        # same misread match next time, in each channel the rename covered.
+        channels = sorted({r["ChannelId"] for r in summary if r["PlayerName"] == old_name} - {""})
+        outcome = await rename_with_alias(
+            self.bot,
+            guild_id,
+            old_name,
+            new_name,
+            channel_id=channel_id,
+            alias_channels=channels,
+            source="admin_rename",
+            on_conflict=mode,
+        )
+        if outcome.backup_error:
+            await interaction.followup.send(
+                f"Rename cancelled: the safety backup failed (`{outcome.backup_error}`).",
+                ephemeral=True,
             )
-        except ValueError as exc:
-            await interaction.followup.send(f"Rename failed: {exc}", ephemeral=True)
+            return
+        if outcome.rename_error:
+            await interaction.followup.send(
+                f"Rename failed: {outcome.rename_error}", ephemeral=True
+            )
             return
 
-        conflicts = result["conflicts"]
-        if conflicts and mode == "stop":
+        result = outcome.result or {}
+        conflicts = outcome.conflicts
+        if outcome.stopped:
             shown = "\n".join(
                 f"• {c['WeekStart']} {c['MetricType']}"
                 + (f" <#{c['ChannelId']}>" if server_scope else "")
@@ -265,10 +268,6 @@ class Admin(commands.Cog):
             )
             return
 
-        # Remember the fix so the same misread matches next time (tier 2 of
-        # name matching), in each channel the rename covered.
-        channels = sorted({r["ChannelId"] for r in summary if r["PlayerName"] == old_name} - {""})
-        remembered = await self._remember_rename(guild_id, channels, old_name, new_name)
         log.info(
             "rename-player %r -> %r scope=%s by %s: %s",
             old_name,
@@ -284,34 +283,14 @@ class Admin(commands.Cog):
             details.append(f"replaced {result['replaced']} `{new_name}` value(s)")
         memo = (
             f"Later uploads that read `{old_name}` will be saved as `{new_name}`.\n"
-            if remembered
+            if outcome.remembered
             else ""
         )
         await interaction.followup.send(
             f"Renamed `{old_name}` → `{new_name}` in {where}: {', '.join(details)}.\n"
-            f"{memo}{backup_note}",
+            f"{memo}{outcome.backup_note}",
             ephemeral=True,
         )
-
-    async def _remember_rename(
-        self, guild_id: str, channel_ids: list[str], old_name: str, new_name: str
-    ) -> bool:
-        """Record ``old_name``'s look-alike key as an alias of ``new_name`` and
-        repoint aliases that named ``old_name``, per channel. The rename has
-        already happened, so a failure here is logged, not reported."""
-        key = lookalike_key(old_name)
-        if not key or not channel_ids:
-            return False
-        try:
-            for channel_id in channel_ids:
-                await self.bot.db.repoint_aliases(guild_id, channel_id, old_name, new_name)
-                await self.bot.db.record_alias(
-                    guild_id, channel_id, key, new_name, source="admin_rename"
-                )
-        except Exception:
-            log.exception("Recording the alias for rename %r -> %r failed", old_name, new_name)
-            return False
-        return True
 
     @rename_player.autocomplete("old_name")
     async def _old_name_autocomplete(
@@ -324,6 +303,33 @@ class Admin(commands.Cog):
         self, interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:
         return await self._player_autocomplete(interaction, current)
+
+    @admin.command(
+        name="name-review",
+        description="Answer open player-name suggestions (possible misreads) for a channel",
+    )
+    @app_commands.describe(channel="Channel to review (default: this one)")
+    @app_commands.checks.has_permissions(administrator=True)
+    @requires_feature("auto_names")
+    async def name_review(
+        self,
+        interaction: discord.Interaction,
+        channel: discord.TextChannel | discord.Thread | None = None,
+    ) -> None:
+        await interaction.response.defer(ephemeral=True)
+        guild_id = guild_id_from_interaction(interaction)
+        channel_id = str(channel.id) if channel else channel_id_from_interaction(interaction)
+        # Extension point (plan step 6): a ``rescan`` option will run the
+        # bulk matcher over this channel's stored names here, storing its
+        # pairs as NameSuggestion rows, before the page below lists them.
+        content, view = await review_page(self.bot.db, guild_id, channel_id, 0)
+        kwargs = {"view": view} if view is not None else {}
+        await interaction.followup.send(
+            content,
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+            **kwargs,
+        )
 
     @admin.command(name="stats", description="Show datastore statistics for this channel")
     @app_commands.describe(

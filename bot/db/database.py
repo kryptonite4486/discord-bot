@@ -204,18 +204,53 @@ CREATE TABLE IF NOT EXISTS TriviaSettings (
 
 -- Learned player-name corrections, per channel (docs/name-matching-plan.md
 -- Part 3). AliasKey is the lookalike_key (bot/utils/names.py) of a misread
--- or old name; PlayerName is the stored name it means, or NULL for "this is
--- not an alias" (it blocks fuzzy matching for that read). Source: one of
--- ALIAS_SOURCES. Deleted with the channel's or server's metrics.
+-- or old name. With RejectedName '' the row is the key's answer: PlayerName
+-- is the stored name it means, or NULL for "this is not an alias" (it
+-- blocks fuzzy matching for that read against everyone). A non-empty
+-- RejectedName (PlayerName NULL) is a rejected pair: the key is not that
+-- one stored player, and every other match stays possible. Source: one of
+-- ALIAS_SOURCES. Deleted with the channel's or server's metrics. Older
+-- databases get RejectedName from _migrate_player_alias_rejected.
 CREATE TABLE IF NOT EXISTS PlayerAlias (
-    GuildId    TEXT NOT NULL,
-    ChannelId  TEXT NOT NULL,
-    AliasKey   TEXT NOT NULL,
-    PlayerName TEXT,
-    Source     TEXT NOT NULL,
-    CreatedAt  TEXT NOT NULL,
-    PRIMARY KEY (GuildId, ChannelId, AliasKey)
+    GuildId      TEXT NOT NULL,
+    ChannelId    TEXT NOT NULL,
+    AliasKey     TEXT NOT NULL,
+    PlayerName   TEXT,
+    Source       TEXT NOT NULL,
+    CreatedAt    TEXT NOT NULL,
+    RejectedName TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (GuildId, ChannelId, AliasKey, RejectedName)
 );
+
+-- Name matches offered to a person (plan Part 3): a misread (ReadName may be
+-- the stored SuggestedName) or an in-game rename (ReadName is SuggestedName's
+-- new name). The rows were saved under ReadName. Answered with the buttons
+-- in the ingest reply or /admin name-review, by UploaderId or a server admin.
+-- Status: one of SUGGESTION_STATUSES; MessageId/MessageChannelId: the reply
+-- carrying the buttons, if any. AUTOINCREMENT so an id is never reused: a
+-- button on an old message must not answer a newer suggestion. Deleted with
+-- the channel's or server's metrics.
+CREATE TABLE IF NOT EXISTS NameSuggestion (
+    SuggestionId     INTEGER PRIMARY KEY AUTOINCREMENT,
+    GuildId          TEXT NOT NULL,
+    ChannelId        TEXT NOT NULL,
+    ReadName         TEXT NOT NULL,
+    SuggestedName    TEXT NOT NULL,
+    Kind             TEXT NOT NULL,
+    Score            REAL,
+    WeekStart        TEXT,
+    UploaderId       TEXT,
+    MessageId        TEXT,
+    MessageChannelId TEXT,
+    Status           TEXT NOT NULL DEFAULT 'open',
+    CreatedAt        TEXT NOT NULL,
+    ResolvedAt       TEXT,
+    ResolvedBy       TEXT
+);
+-- At most one open suggestion per pair in a channel.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_name_suggestion_open
+    ON NameSuggestion (GuildId, ChannelId, ReadName, SuggestedName)
+    WHERE Status = 'open';
 
 -- Per-server options set with /setup. No row = defaults. TriviaChannelId:
 -- the only channel trivia runs in (and where cross-server invitations go);
@@ -240,6 +275,10 @@ _TS = "%Y-%m-%d %H:%M:%S"
 # PlayerAlias.Source: an /admin rename-player, an answered ingest suggestion
 # (same player / new player), or a confirmed in-game rename.
 ALIAS_SOURCES = ("admin_rename", "suggestion_accept", "suggestion_reject", "rename")
+
+# NameSuggestion.Kind and .Status.
+SUGGESTION_KINDS = ("misread", "rename")
+SUGGESTION_STATUSES = ("open", "accepted", "rejected", "stale")
 
 # GuildSettings columns added after the table first shipped (TEXT, NULL = unset).
 GUILD_SETTINGS_ADDED_COLUMNS = ("ReportChannelId", "DefaultWeek")
@@ -274,6 +313,7 @@ class Database:
         await self._migrate_guild_settings_columns()
         await self._migrate_trivia_announce_channel()
         await self._migrate_trial_claim_owner()
+        await self._migrate_player_alias_rejected()
         await self._conn.commit()
         log.info("Database ready at %s", self.path)
 
@@ -405,6 +445,27 @@ class Database:
         await self.conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_trial_claim_owner ON TrialClaim (OwnerId)"
         )
+
+    async def _migrate_player_alias_rejected(self) -> None:
+        """Add PlayerAlias.RejectedName to the primary key (rejected pairs).
+
+        SQLite can't change a primary key in place, so the table is rebuilt.
+        Existing rows keep their meaning with RejectedName ''.
+        """
+        if "RejectedName" in await self._table_columns("PlayerAlias"):
+            return
+        await self.conn.execute("ALTER TABLE PlayerAlias RENAME TO PlayerAlias_old")
+        await self.conn.executescript(SCHEMA_SQL)
+        await self.conn.execute(
+            """
+            INSERT INTO PlayerAlias
+                (GuildId, ChannelId, AliasKey, PlayerName, Source, CreatedAt)
+            SELECT GuildId, ChannelId, AliasKey, PlayerName, Source, CreatedAt
+            FROM PlayerAlias_old
+            """
+        )
+        await self.conn.execute("DROP TABLE PlayerAlias_old")
+        log.info("Migrating PlayerAlias: added RejectedName")
 
     async def _migrate_trivia_announce_channel(self) -> None:
         """Move TriviaSettings.AnnounceChannelId into GuildSettings.TriviaChannelId.
@@ -763,12 +824,30 @@ class Database:
         return result
 
     async def player_aliases(self, guild_id: str, channel_id: str) -> dict[str, str | None]:
-        """{alias key: stored name, or None for a negative alias} for one channel."""
+        """{alias key: stored name, or None for a negative alias} for one channel
+        (rejected pairs are in rejected_aliases)."""
         async with self.conn.execute(
-            "SELECT AliasKey, PlayerName FROM PlayerAlias WHERE GuildId = ? AND ChannelId = ?",
+            """
+            SELECT AliasKey, PlayerName FROM PlayerAlias
+            WHERE GuildId = ? AND ChannelId = ? AND RejectedName = ''
+            """,
             (guild_id, str(channel_id)),
         ) as cursor:
             return {row["AliasKey"]: row["PlayerName"] async for row in cursor}
+
+    async def rejected_aliases(self, guild_id: str, channel_id: str) -> dict[str, set[str]]:
+        """{alias key: stored names a person said it is not} for one channel."""
+        out: dict[str, set[str]] = {}
+        async with self.conn.execute(
+            """
+            SELECT AliasKey, RejectedName FROM PlayerAlias
+            WHERE GuildId = ? AND ChannelId = ? AND RejectedName != ''
+            """,
+            (guild_id, str(channel_id)),
+        ) as cursor:
+            async for row in cursor:
+                out.setdefault(row["AliasKey"], set()).add(row["RejectedName"])
+        return out
 
     async def record_alias(
         self,
@@ -778,25 +857,55 @@ class Database:
         player_name: str | None,
         *,
         source: str,
+        rejected: str | None = None,
     ) -> None:
         """Remember that ``alias_key`` means ``player_name`` in one channel
-        (None: it is nobody stored). Replaces an earlier answer for the key."""
+        (None: it is nobody stored). Replaces an earlier answer for the key.
+
+        With ``rejected`` (``player_name`` must be None) it records only that
+        the key is not that stored player; other matches for the key stay
+        possible. The newest answer about a pair wins: a rejection drops a
+        positive alias to that player, and a positive alias drops the
+        rejection of its player.
+        """
         if source not in ALIAS_SOURCES:
             raise ValueError(f"Invalid alias source: {source}")
         if not alias_key:
             raise ValueError("AliasKey cannot be empty")
+        if rejected is not None and (player_name is not None or not rejected):
+            raise ValueError("A rejected pair needs a name and no PlayerName")
+        channel_id = str(channel_id)
         async with self._write_lock:
+            if rejected is not None:
+                await self.conn.execute(
+                    """
+                    DELETE FROM PlayerAlias
+                    WHERE GuildId = ? AND ChannelId = ? AND AliasKey = ?
+                      AND RejectedName = '' AND PlayerName = ?
+                    """,
+                    (guild_id, channel_id, alias_key, rejected),
+                )
+            elif player_name is not None:
+                await self.conn.execute(
+                    """
+                    DELETE FROM PlayerAlias
+                    WHERE GuildId = ? AND ChannelId = ? AND AliasKey = ?
+                      AND RejectedName = ?
+                    """,
+                    (guild_id, channel_id, alias_key, player_name),
+                )
             await self.conn.execute(
                 """
                 INSERT INTO PlayerAlias
-                    (GuildId, ChannelId, AliasKey, PlayerName, Source, CreatedAt)
-                VALUES (?, ?, ?, ?, ?, datetime('now'))
-                ON CONFLICT(GuildId, ChannelId, AliasKey) DO UPDATE SET
+                    (GuildId, ChannelId, AliasKey, PlayerName, Source, CreatedAt,
+                     RejectedName)
+                VALUES (?, ?, ?, ?, ?, datetime('now'), ?)
+                ON CONFLICT(GuildId, ChannelId, AliasKey, RejectedName) DO UPDATE SET
                     PlayerName = excluded.PlayerName,
                     Source = excluded.Source,
                     CreatedAt = excluded.CreatedAt
                 """,
-                (guild_id, str(channel_id), alias_key, player_name, source),
+                (guild_id, channel_id, alias_key, player_name, source, rejected or ""),
             )
             await self.conn.commit()
 
@@ -809,7 +918,8 @@ class Database:
     ) -> int:
         """Point aliases for ``old_name`` at ``new_name`` after a rename (one
         channel, or every channel when ``channel_id`` is None), so no alias is
-        left naming a player without rows. Returns aliases changed."""
+        left naming a player without rows. Rejected pairs naming ``old_name``
+        follow it too. Returns aliases changed (rejected pairs not counted)."""
         extra_sql, extra_params = self._channel_scope_sql(channel_id=channel_id)
         async with self._write_lock:
             cursor = await self.conn.execute(
@@ -819,8 +929,165 @@ class Database:
                 """,
                 (new_name, guild_id, old_name, *extra_params),
             )
+            changed = cursor.rowcount
+            # OR REPLACE: the key may already be rejected for new_name.
+            await self.conn.execute(
+                f"""
+                UPDATE OR REPLACE PlayerAlias SET RejectedName = ?
+                WHERE GuildId = ? AND RejectedName = ?{extra_sql}
+                """,
+                (new_name, guild_id, old_name, *extra_params),
+            )
             await self.conn.commit()
-        return cursor.rowcount
+        return changed
+
+    # --- Name suggestions (NameSuggestion) ------------------------------------
+
+    async def create_name_suggestion(
+        self,
+        guild_id: str,
+        channel_id: str,
+        read_name: str,
+        suggested_name: str,
+        *,
+        kind: str,
+        score: float | None = None,
+        week_start: str | None = None,
+        uploader_id: str | int | None = None,
+    ) -> tuple[dict[str, Any], bool]:
+        """Store a suggestion; (row, created). While the same pair is already
+        open in the channel, nothing is added and the open row is returned."""
+        if kind not in SUGGESTION_KINDS:
+            raise ValueError(f"Invalid suggestion kind: {kind}")
+        if not read_name or not suggested_name or read_name == suggested_name:
+            raise ValueError("A suggestion needs two different names")
+        channel_id = str(channel_id)
+        async with self._write_lock:
+            cursor = await self.conn.execute(
+                """
+                INSERT OR IGNORE INTO NameSuggestion
+                    (GuildId, ChannelId, ReadName, SuggestedName, Kind, Score,
+                     WeekStart, UploaderId, Status, CreatedAt)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', datetime('now'))
+                """,
+                (
+                    guild_id,
+                    channel_id,
+                    read_name,
+                    suggested_name,
+                    kind,
+                    score,
+                    week_start,
+                    None if uploader_id is None else str(uploader_id),
+                ),
+            )
+            created = cursor.rowcount > 0
+            await self.conn.commit()
+            async with self.conn.execute(
+                """
+                SELECT * FROM NameSuggestion
+                WHERE GuildId = ? AND ChannelId = ? AND ReadName = ?
+                  AND SuggestedName = ? AND Status = 'open'
+                """,
+                (guild_id, channel_id, read_name, suggested_name),
+            ) as cur:
+                row = await cur.fetchone()
+        return dict(row), created
+
+    async def get_name_suggestion(self, suggestion_id: int) -> dict[str, Any] | None:
+        async with self.conn.execute(
+            "SELECT * FROM NameSuggestion WHERE SuggestionId = ?", (int(suggestion_id),)
+        ) as cursor:
+            row = await cursor.fetchone()
+        return dict(row) if row else None
+
+    async def open_name_suggestions(
+        self,
+        guild_id: str,
+        channel_id: str,
+        *,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        """Open suggestions in one channel, oldest first."""
+        async with self.conn.execute(
+            """
+            SELECT * FROM NameSuggestion
+            WHERE GuildId = ? AND ChannelId = ? AND Status = 'open'
+            ORDER BY SuggestionId
+            LIMIT ? OFFSET ?
+            """,
+            (guild_id, str(channel_id), -1 if limit is None else limit, offset),
+        ) as cursor:
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def count_open_name_suggestions(self, guild_id: str, channel_id: str) -> int:
+        async with self.conn.execute(
+            """
+            SELECT count(*) AS n FROM NameSuggestion
+            WHERE GuildId = ? AND ChannelId = ? AND Status = 'open'
+            """,
+            (guild_id, str(channel_id)),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return int(row["n"])
+
+    async def set_name_suggestion_message(
+        self, suggestion_ids: Iterable[int], message_id: int | str, channel_id: int | str
+    ) -> None:
+        """Record the message whose buttons answer these suggestions."""
+        ids = [int(i) for i in suggestion_ids]
+        if not ids:
+            return
+        async with self._write_lock:
+            await self.conn.executemany(
+                """
+                UPDATE NameSuggestion SET MessageId = ?, MessageChannelId = ?
+                WHERE SuggestionId = ?
+                """,
+                [(str(message_id), str(channel_id), i) for i in ids],
+            )
+            await self.conn.commit()
+
+    async def resolve_name_suggestion(
+        self, suggestion_id: int, status: str, resolved_by: str | int | None = None
+    ) -> bool:
+        """Close an open suggestion; False if it wasn't open (already answered)."""
+        if status not in SUGGESTION_STATUSES or status == "open":
+            raise ValueError(f"Invalid resolved status: {status}")
+        async with self._write_lock:
+            cursor = await self.conn.execute(
+                """
+                UPDATE NameSuggestion
+                SET Status = ?, ResolvedAt = datetime('now'), ResolvedBy = ?
+                WHERE SuggestionId = ? AND Status = 'open'
+                """,
+                (status, None if resolved_by is None else str(resolved_by), int(suggestion_id)),
+            )
+            await self.conn.commit()
+        return cursor.rowcount > 0
+
+    async def mark_name_suggestion_stale(self, suggestion_id: int) -> bool:
+        """Close a suggestion that no longer applies (a name has no rows left)."""
+        return await self.resolve_name_suggestion(suggestion_id, "stale")
+
+    async def name_record_count(self, guild_id: str, *, channel_id: str | None = None) -> int:
+        """Learned aliases plus name suggestions stored for a channel or server
+        (what /data delete removes besides metric rows)."""
+        where = "WHERE GuildId = ?"
+        params: tuple[str, ...] = (guild_id,)
+        if channel_id is not None:
+            where += " AND ChannelId = ?"
+            params = (guild_id, str(channel_id))
+        async with self.conn.execute(
+            f"""
+            SELECT (SELECT count(*) FROM PlayerAlias {where})
+                 + (SELECT count(*) FROM NameSuggestion {where}) AS n
+            """,
+            params + params,
+        ) as cursor:
+            row = await cursor.fetchone()
+        return int(row["n"])
 
     async def vacuum_into(self, path: Path) -> None:
         """Write a consistent, compacted copy of the database to ``path``."""
@@ -1492,7 +1759,8 @@ class Database:
         """Delete a server's metrics (one channel, or all of them); return rows removed.
 
         Usage counters are kept: they hold only counts per day, no player data.
-        The same channel(s)' learned name aliases go too. Deleting the whole
+        The same channel(s)' learned name aliases and name suggestions go
+        too. Deleting the whole
         server also drops its FreeOcrLink rows.
         """
         if not guild_id:
@@ -1505,6 +1773,7 @@ class Database:
         async with self._write_lock:
             cursor = await self.conn.execute(f"DELETE FROM WeeklyMetrics {where}", params)
             await self.conn.execute(f"DELETE FROM PlayerAlias {where}", params)
+            await self.conn.execute(f"DELETE FROM NameSuggestion {where}", params)
             if channel_id is None:
                 await self.conn.execute(
                     "DELETE FROM FreeOcrLink WHERE GuildId = ?", (guild_id,)
@@ -1517,7 +1786,7 @@ class Database:
             """
             SELECT GuildId FROM WeeklyMetrics UNION SELECT GuildId FROM TriviaScore
             UNION SELECT GuildId FROM TriviaSettings UNION SELECT GuildId FROM GuildSettings
-            UNION SELECT GuildId FROM PlayerAlias
+            UNION SELECT GuildId FROM PlayerAlias UNION SELECT GuildId FROM NameSuggestion
             """
         ) as cursor:
             return {str(r["GuildId"]) for r in await cursor.fetchall()}
@@ -1579,7 +1848,7 @@ class Database:
         return bool(row["active"]), row["ended"]
 
     async def purge_guild(self, guild_id: str) -> int:
-        """Delete a server's metrics, name aliases and trivia data and clear its schedule.
+        """Delete a server's metrics, name aliases, suggestions and trivia data; clear its schedule.
 
         Entitlements, their audit trail and TrialClaim are kept: they say
         what the server was entitled to, and stop a re-added server from
@@ -1595,6 +1864,7 @@ class Database:
                 "GuildSettings",
                 "FreeOcrLink",
                 "PlayerAlias",
+                "NameSuggestion",
             ):
                 await self.conn.execute(
                     f"DELETE FROM {table} WHERE GuildId = ?", (guild_id,)

@@ -186,7 +186,9 @@ def chunk_message(content: str, limit: int = 1900) -> Iterable[str]:
     def flush() -> str:
         text = "".join(buf)
         if fence is not None:
-            text = text.rstrip("\n") + close
+            # Drop only the line's own newline: a blank line before the
+            # split is kept.
+            text = text.removesuffix("\n") + close
         return text
 
     def room() -> int:

@@ -141,7 +141,7 @@ class RenameHookTests(_DbCase):
 
     async def test_alias_failure_does_not_fail_the_rename(self) -> None:
         with patch.object(self.db, "record_alias", side_effect=RuntimeError("x")), self.assertLogs(
-            "bot.cogs.admin", "ERROR"
+            "bot.utils.name_review", "ERROR"
         ):
             sent = await self._rename("Kyokila", "KyoKilla")
         self.assertIn("Renamed `Kyokila` → `KyoKilla`", sent[0])

@@ -222,17 +222,28 @@ class Data(commands.Cog):
         stats = await self.bot.db.stats(
             guild_id, channel_id=channel_id, include_unassigned=server
         )
-        if not stats["rows"]:
+        # Learned name fixes and suggestions can outlive the metrics (say,
+        # after an earlier delete of only some data), so they count too.
+        name_records = await self.bot.db.name_record_count(guild_id, channel_id=channel_id)
+        if not stats["rows"] and not name_records:
             await interaction.response.send_message(
                 f"Nothing is stored for {where}.", ephemeral=True
             )
             return
 
+        if stats["rows"]:
+            what = (
+                f"**{stats['rows']}** row(s) for **{stats['players']}** player(s) "
+                f"across **{stats['weeks']}** week(s)"
+            )
+        else:
+            what = (
+                f"**{name_records}** saved player-name fix(es) and suggestion(s) "
+                "(no metrics are left)"
+            )
         view = ConfirmDeleteView(interaction.user.id)
         await interaction.response.send_message(
-            f"⚠️ This permanently deletes **{stats['rows']}** row(s) for "
-            f"**{stats['players']}** player(s) across **{stats['weeks']}** week(s) "
-            f"in {where}. It can't be undone from Discord.",
+            f"⚠️ This permanently deletes {what} in {where}. It can't be undone from Discord.",
             view=view,
             ephemeral=True,
         )
@@ -267,7 +278,11 @@ class Data(commands.Cog):
             channel_id or "ALL",
         )
         await interaction.edit_original_response(
-            content=f"Deleted **{rows}** row(s) for {where}.{backup_note}"
+            content=(
+                f"Deleted **{rows}** row(s) for {where}.{backup_note}"
+                if rows or not name_records
+                else f"Deleted the saved player-name fixes and suggestions for {where}.{backup_note}"
+            )
         )
 
     # --- Export ----------------------------------------------------------------

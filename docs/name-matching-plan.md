@@ -195,6 +195,14 @@ How it gets filled:
   name no longer has rows.
 - Aliases are checked at tier 2, before fuzzy matching, and a negative alias
   blocks tiers 4–6 for that pair.
+- **As built (step 4):** a negative alias keyed only by `AliasKey` would block
+  the read against *every* stored player, and a second rejection for the same
+  key would overwrite the first. So `PlayerAlias` gained `RejectedName`
+  (part of the primary key, `''` for the key's own answer). **New player** /
+  **Different player** store `RejectedName = <suggested name>` with
+  `PlayerName = NULL`; `match_names(rejected=...)` drops just that player from
+  tiers 3–6 for the read. A row with `RejectedName = ''` and `PlayerName = NULL`
+  keeps the old "nobody stored" meaning. Rejections follow `repoint_aliases`.
 
 ## Part 4: in-game renames
 

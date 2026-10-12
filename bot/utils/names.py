@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -278,6 +278,7 @@ def match_names(
     known: Mapping[str, int],
     *,
     aliases: Mapping[str, str | None] | None = None,
+    rejected: Mapping[str, Collection[str]] | None = None,
     model_matches: Mapping[str, str | None] | None = None,
     values: Mapping[str, Mapping[str, float]] | None = None,
     last_values: Mapping[str, Mapping[str, float]] | None = None,
@@ -291,7 +292,10 @@ def match_names(
     a read's key, only agreeing stored values can pick one, otherwise the
     read is suggested. ``aliases`` maps a misread's
     lookalike_key to the stored name it means, or to None for "not an alias"
-    (which blocks tiers 4-6 for that read). ``model_matches`` maps a read to
+    (which blocks tiers 4-6 for that read). ``rejected`` maps a misread's
+    lookalike_key to stored names a person said it is not (an answered
+    suggestion): those are never matched or suggested for it, at any tier
+    after 2. ``model_matches`` maps a read to
     the roster member the vision model picked for it (plan Part 1). For
     value continuity and the absence pool, ``values`` holds each read's
     values in this batch (read -> metric -> value), ``last_values`` each
@@ -304,6 +308,7 @@ def match_names(
     distinct read.
     """
     aliases = aliases or {}
+    rejected = rejected or {}
     model_matches = model_matches or {}
     values = values or {}
     last_values = last_values or {}
@@ -341,8 +346,10 @@ def match_names(
         alias = aliases[alias_key] if alias_key is not None else None
         if alias is not None and alias != read:
             return _Proposal(alias, 2, 1.0, None, "alias", True)
+        # Stored players a person said this read is not.
+        ruled_out = {n for k in {lookalike_key(read), key} for n in rejected.get(k, ())}
         # Tier 3: the same name but for case, look-alikes, accents, symbols.
-        same = by_key.get(key, [])
+        same = [n for n in by_key.get(key, []) if n not in ruled_out]
         if len(same) == 1:
             return _Proposal(same[0], 3, 1.0, None, "lookalike", True)
         if same:
@@ -367,7 +374,7 @@ def match_names(
             return _Proposal(None, 7, 0.0, None, "new", False)
         # Tier 4: the model's pick, if it is close to what the model read.
         picked = model_matches.get(read)
-        if picked and picked in known and picked != read:
+        if picked and picked in known and picked != read and picked not in ruled_out:
             score = similarity(read, picked)
             if keys[picked] == key or score >= MODEL_MIN:
                 safe = verdict(read, picked) not in _AGAINST and not _numbers_differ(read, picked)
@@ -379,7 +386,7 @@ def match_names(
             return _Proposal(None, 7, 0.0, None, "new", False)
         scored: list[tuple[float, int, str, str | None]] = []
         for name, other in keys.items():
-            if len(other) <= SHORT_KEY_MAX:
+            if len(other) <= SHORT_KEY_MAX or name in ruled_out:
                 continue
             # Every character of length difference costs at least CONFUSION_COST.
             longest = max(len(key), len(other))
