@@ -12,14 +12,14 @@
       "id": "card-rename-same-hq",
       "mode": "ingest",
       "kind": "general",
-      "description": "KyoKilla stops, IceQueen starts next week with the same HQ and Power +2%.",
+      "description": "GuoGilla stops, IceQueen starts next week with the same HQ and Power +2%.",
       "current_week": "2026-10-11",
       "weeks": {
-        "2026-09-27": {"KyoKilla": {"HQLevel": 24, "Power": 55000000}, "SteadyA": {"HQLevel": 26, "Power": 80000000}, "SteadyB": {"HQLevel": 22, "Power": 31000000}},
-        "2026-10-04": {"KyoKilla": {"HQLevel": 24, "Power": 56100000}, "SteadyA": {"HQLevel": 26, "Power": 81500000}, "SteadyB": {"HQLevel": 22, "Power": 31800000}},
+        "2026-09-27": {"GuoGilla": {"HQLevel": 24, "Power": 55000000}, "SteadyA": {"HQLevel": 26, "Power": 80000000}, "SteadyB": {"HQLevel": 22, "Power": 31000000}},
+        "2026-10-04": {"GuoGilla": {"HQLevel": 24, "Power": 56100000}, "SteadyA": {"HQLevel": 26, "Power": 81500000}, "SteadyB": {"HQLevel": 22, "Power": 31800000}},
         "2026-10-11": {"IceQueen": {"HQLevel": 24, "Power": 57200000}, "SteadyA": {"HQLevel": 26, "Power": 82900000}, "SteadyB": {"HQLevel": 22, "Power": 32400000}}
       },
-      "expected": [{"old": "KyoKilla", "new": "IceQueen"}]
+      "expected": [{"old": "GuoGilla", "new": "IceQueen"}]
     },
     {
       "id": "card-rename-hq-plus-one",

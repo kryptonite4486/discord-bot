@@ -55,13 +55,13 @@ class VisionJsonParseTests(unittest.TestCase):
 
 
     def test_stray_backslash_is_dropped(self) -> None:
-        # Exact reply logged for "KryOGeN": the model invented a backslash.
+        # Shape of a logged reply (name changed): the model invented a backslash.
         raw = (
-            '```json\n[\n    {"player":"KryOGE\\N","hq":21,"power":"48.8M"},\n'
+            '```json\n[\n    {"player":"HaxOTE\\K","hq":21,"power":"48.8M"},\n'
             '    {"player":"Schmagalicious","hq":27,"power":"60.1M"}\n]\n```'
         )
         rows = _parse_json_rows(raw)
-        self.assertEqual([r["player"] for r in rows], ["KryOGEN", "Schmagalicious"])
+        self.assertEqual([r["player"] for r in rows], ["HaxOTEK", "Schmagalicious"])
 
     def test_valid_escapes_untouched(self) -> None:
         rows = _parse_json_rows('[{"player":"A\\"B","value":1},{"player":"C\\u00e9","value":2}]')

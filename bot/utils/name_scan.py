@@ -154,7 +154,7 @@ def _shares_slot(a: _Name, b: _Name) -> bool:
 
 
 def _truncation(a: str, b: str) -> bool:
-    """One key is the start or end of the other (``KyoKill``/``KyoKilla``):
+    """One key is the start or end of the other (``GuoGill``/``GuoGilla``):
     a dropped tail, or a player who added a tag. Ambiguous, so never high."""
     ka, kb = match_key(a), match_key(b)
     if len(ka) == len(kb):

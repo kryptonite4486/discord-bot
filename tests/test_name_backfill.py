@@ -54,20 +54,20 @@ class MisreadScanTests(unittest.TestCase):
         # The misread came from the member cards while the right spelling is
         # on the VS board that week: a shared week, but no shared metric.
         history = {
-            W1: {"KyoKilla": {"Power": 50e6, "VersusPoints": 1e6}},
-            W2: {"KyoKilla": {"VersusPoints": 2e6}, "kyokilla": {"Power": 51e6, "HQLevel": 24}},
-            W3: {"KyoKilla": {"Power": 52e6, "VersusPoints": 3e6}},
+            W1: {"GuoGilla": {"Power": 50e6, "VersusPoints": 1e6}},
+            W2: {"GuoGilla": {"VersusPoints": 2e6}, "guogilla": {"Power": 51e6, "HQLevel": 24}},
+            W3: {"GuoGilla": {"Power": 52e6, "VersusPoints": 3e6}},
         }
         result = scan_history(history)
-        self.assertEqual(_pairs(result), {("misread", "kyokilla", "KyoKilla", "high")})
+        self.assertEqual(_pairs(result), {("misread", "guogilla", "GuoGilla", "high")})
         (pair,) = result.misreads
         self.assertEqual((pair.tier, pair.week, pair.score), (3, W2, 1.0))
         self.assertEqual(result.excluded_same_slot, 0)
 
     def test_same_metric_same_week_is_two_players(self) -> None:
         history = {
-            W1: {"KyoKilla": {"Power": 50e6}, "kyokilla": {"Power": 20e6}},
-            W2: {"KyoKilla": {"Power": 51e6}},
+            W1: {"GuoGilla": {"Power": 50e6}, "guogilla": {"Power": 20e6}},
+            W2: {"GuoGilla": {"Power": 51e6}},
         }
         result = scan_history(history)
         self.assertEqual(result.pairs, [])
@@ -110,7 +110,7 @@ class MisreadScanTests(unittest.TestCase):
         self.assertEqual(pair.confidence, "normal")
 
     def test_numbers_and_truncations_are_never_high(self) -> None:
-        for variant, target in (("Louis153", "Louis154"), ("KyoKillaz", "KyoKillazz")):
+        for variant, target in (("Louis153", "Louis154"), ("GuoGillaz", "GuoGillazz")):
             with self.subTest(variant=variant):
                 history = {
                     W1: {target: {"Power": 30e6}},
@@ -143,28 +143,28 @@ class MisreadScanTests(unittest.TestCase):
 
     def test_answered_pairs_are_skipped(self) -> None:
         history = {
-            W1: {"KyoKilla": {"Power": 50e6}},
-            W2: {"KyoKilla": {"VersusPoints": 1}, "kyokilla": {"Power": 51e6}},
-            W3: {"KyoKilla": {"Power": 52e6}},
+            W1: {"GuoGilla": {"Power": 50e6}},
+            W2: {"GuoGilla": {"VersusPoints": 1}, "guogilla": {"Power": 51e6}},
+            W3: {"GuoGilla": {"Power": 52e6}},
         }
-        key = lookalike_key("kyokilla")
+        key = lookalike_key("guogilla")
         self.assertEqual(len(scan_history(history).pairs), 1)
         for kwargs in (
-            {"rejected": {key: {"KyoKilla"}}},
-            {"aliases": {key: "KyoKilla"}},
-            {"answered": {("kyokilla", "KyoKilla")}},
-            {"answered": {("KyoKilla", "kyokilla")}},  # either direction
+            {"rejected": {key: {"GuoGilla"}}},
+            {"aliases": {key: "GuoGilla"}},
+            {"answered": {("guogilla", "GuoGilla")}},
+            {"answered": {("GuoGilla", "guogilla")}},  # either direction
         ):
             with self.subTest(kwargs=kwargs):
                 self.assertEqual(scan_history(history, **kwargs).pairs, [])
 
     def test_names_in_open_suggestions_are_left_alone(self) -> None:
         history = {
-            W1: {"KyoKilla": {"Power": 50e6}},
-            W2: {"KyoKilla": {"VersusPoints": 1}, "kyokilla": {"Power": 51e6}},
-            W3: {"KyoKilla": {"Power": 52e6}},
+            W1: {"GuoGilla": {"Power": 50e6}},
+            W2: {"GuoGilla": {"VersusPoints": 1}, "guogilla": {"Power": 51e6}},
+            W3: {"GuoGilla": {"Power": 52e6}},
         }
-        busy = [{"ReadName": "kyokilla", "SuggestedName": "Someone", "Kind": "misread"}]
+        busy = [{"ReadName": "guogilla", "SuggestedName": "Someone", "Kind": "misread"}]
         self.assertEqual(scan_history(history, open_suggestions=busy).pairs, [])
 
     def test_one_to_one(self) -> None:
@@ -184,22 +184,22 @@ class MisreadScanTests(unittest.TestCase):
     def test_two_variants_of_one_target_in_one_slot_lose_high(self) -> None:
         # Each variant alone would be high (see the first test), but both are
         # on one leaderboard (the same slot): at least one of them is someone
-        # else, so neither stays high. Both target KyoKilla (a target can
+        # else, so neither stays high. Both target GuoGilla (a target can
         # take several variants; a name is moved by one pair at most).
         clash = scan_history(
             {
-                W1: {"KyoKilla": {"Power": 50e6}},
+                W1: {"GuoGilla": {"Power": 50e6}},
                 W2: {
-                    "KyoKilla": {"VersusPoints": 1e6},
-                    "kyokilla": {"Power": 51e6},
-                    "KYOKILLA": {"Power": 51.5e6},
+                    "GuoGilla": {"VersusPoints": 1e6},
+                    "guogilla": {"Power": 51e6},
+                    "GUOGILLA": {"Power": 51.5e6},
                 },
-                W3: {"KyoKilla": {"Power": 52e6}},
+                W3: {"GuoGilla": {"Power": 52e6}},
             }
         )
         self.assertEqual(
             {(p.read, p.suggested, p.tier, p.confidence) for p in clash.misreads},
-            {("kyokilla", "KyoKilla", 3, "normal"), ("KYOKILLA", "KyoKilla", 3, "normal")},
+            {("guogilla", "GuoGilla", 3, "normal"), ("GUOGILLA", "GuoGilla", 3, "normal")},
         )
 
     def test_cap_keeps_the_strongest(self) -> None:
@@ -241,8 +241,8 @@ class RenameScanTests(unittest.TestCase):
     def test_answered_and_rejected_renames_are_skipped(self) -> None:
         weeks = _rename_cases()["card-rename-same-hq"]["weeks"]
         self.assertTrue(scan_history(weeks).renames)
-        self.assertEqual(scan_history(weeks, answered={("IceQueen", "KyoKilla")}).renames, [])
-        rejected = {lookalike_key("IceQueen"): {"KyoKilla"}}
+        self.assertEqual(scan_history(weeks, answered={("IceQueen", "GuoGilla")}).renames, [])
+        rejected = {lookalike_key("IceQueen"): {"GuoGilla"}}
         self.assertEqual(scan_history(weeks, rejected=rejected).renames, [])
 
     def test_an_open_rename_links_a_chain(self) -> None:
@@ -444,14 +444,14 @@ class ChainOrderTests(_DbCase):
 
 
 MISREAD_HISTORY = {
-    W1: {"KyoKilla": {"Power": 50e6}, "Thunderstrike": {"Power": 20e6}},
+    W1: {"GuoGilla": {"Power": 50e6}, "Thunderstrike": {"Power": 20e6}},
     W2: {
-        "KyoKilla": {"VersusPoints": 1e6},
-        "kyokilla": {"Power": 51e6},
+        "GuoGilla": {"VersusPoints": 1e6},
+        "guogilla": {"Power": 51e6},
         "Thunderstrike": {"VersusPoints": 2e6},
         "Thunderstrkie": {"Power": 20.3e6},
     },
-    W3: {"KyoKilla": {"Power": 52e6}, "Thunderstrike": {"Power": 21e6}, "Thunderstrik": {"VersusPoints": 1}},
+    W3: {"GuoGilla": {"Power": 52e6}, "Thunderstrike": {"Power": 21e6}, "Thunderstrik": {"VersusPoints": 1}},
 }
 
 
@@ -715,7 +715,7 @@ class ReviewButtonTests(_DbCase):
 class SkipTests(_DbCase):
     async def test_skip_leaves_it_open_and_marks_the_row(self) -> None:
         await self._store(MISREAD_HISTORY)
-        row, _ = await self.db.create_name_suggestion(G, C, "kyokilla", "KyoKilla", kind="misread", uploader_id=UPLOADER)
+        row, _ = await self.db.create_name_suggestion(G, C, "guogilla", "GuoGilla", kind="misread", uploader_id=UPLOADER)
         content, view = await nr.review_page(self.db, G, C)
         message = SimpleNamespace(components=[discord.ActionRow(r) for r in view.to_components()])  # type: ignore[arg-type]
         denied = _click(self.db, OTHER)
@@ -763,7 +763,7 @@ class MergeAllTests(_DbCase):
         self.assertIn("Merged **2** of **2**", report)
         self.assertIn("backup0.db", report)
         names = await self.db.player_name_counts(G, C)
-        self.assertNotIn("kyokilla", names)
+        self.assertNotIn("guogilla", names)
         self.assertNotIn("Thunderstrkie", names)
         # The normal-band suggestion is untouched and the page is refreshed.
         (left,) = await self.db.open_name_suggestions(G, C)
@@ -771,7 +771,7 @@ class MergeAllTests(_DbCase):
         self.assertIn("**1 open name suggestion(s)", inter.edits[-1]["content"])
         self.assertEqual(
             await self.db.player_aliases(G, C),
-            {lookalike_key("kyokilla"): "KyoKilla", lookalike_key("Thunderstrkie"): "Thunderstrike"},
+            {lookalike_key("guogilla"): "GuoGilla", lookalike_key("Thunderstrkie"): "Thunderstrike"},
         )
         # A later answer in the same review session takes no new backup.
         answer = self._inter()
@@ -780,7 +780,7 @@ class MergeAllTests(_DbCase):
         # Once the session is over, the next merge takes one again.
         nr._session_backups[G] = (time.monotonic() - nr.BACKUP_SESSION_SECONDS - 1, "backup0.db")
         await self.db.upsert_metrics(G, [(W4, "Zed1", "Power", 1)], channel_id=C)
-        row, _ = await self.db.create_name_suggestion(G, C, "Zed1", "KyoKilla", kind="misread", uploader_id=UPLOADER)
+        row, _ = await self.db.create_name_suggestion(G, C, "Zed1", "GuoGilla", kind="misread", uploader_id=UPLOADER)
         await nr.answer_suggestion(self._inter(), row["SuggestionId"], "yes")  # type: ignore[arg-type]
         self.assertEqual(self.backups, ["backup0.db", "backup1.db"])
 
@@ -796,7 +796,7 @@ class MergeAllTests(_DbCase):
         self.assertIn("Stopped at `Thunderstrkie` → `Thunderstrike`", report)
         self.assertIn("**2** high-confidence suggestion(s) stay open", report)
         self.assertEqual(await self.db.count_open_name_suggestions(G, C, confidence="high"), 2)
-        self.assertIn("kyokilla", await self.db.player_name_counts(G, C))
+        self.assertIn("guogilla", await self.db.player_name_counts(G, C))
         self.assertEqual(self.backups, [])  # a conflict is found before the backup
 
     async def test_only_suggestions_the_clicker_may_answer(self) -> None:

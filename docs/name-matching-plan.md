@@ -62,7 +62,7 @@ Add the roster as a JSON array so unusual characters arrive intact, and ask for
 **two** name fields:
 
 ```
-Known members of this alliance (JSON): ["Alice", "KyoKilla", ...]
+Known members of this alliance (JSON): ["Alice", "GuoGilla", ...]
 For each row return:
   "read":   the name exactly as shown on screen,
   "player": the known member it matches, copied exactly from the list,
@@ -173,7 +173,7 @@ How it gets filled:
 - `/admin rename-player old→new` records `old`'s key → `new`, so a manual fix is
   only needed once.
 - **Suggestion review:** for tier 6, the ingest reply adds
-  `❓ `Kyokila` looks like `KyoKilla`` with **Same player** and **New player**
+  `❓ `Guogila` looks like `GuoGilla`` with **Same player** and **New player**
   buttons:
   - **Same player** runs `rename_player` for that read name in that channel and
     records the alias.
