@@ -2,7 +2,7 @@
 
 Name matching (bot/utils/names.py) saves an uncertain read under its own
 spelling and stores a ``NameSuggestion`` row: "``Kyokila`` may be
-``KyoKilla``" (a misread) or, later, "``NewName`` may be ``OldName``
+``KyoKilla``" (a misread) or "``NewName`` may be ``OldName``
 renamed". People answer with buttons, in the ingest reply or in
 ``/admin name-review``:
 

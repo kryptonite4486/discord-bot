@@ -257,6 +257,62 @@ doesn't come back.
 Admins doing a rename by hand use `/admin rename-player` as today, and it now
 records the alias as well (Part 3).
 
+### As built (step 5)
+- `bot/utils/renames.py` `detect_renames` is a pure function. It takes the
+  batch's tier-7 reads with their values, and the candidates from
+  `Database.rename_candidates`, which returns the channel's players with rows
+  in the last `RENAME_WEEKS = 2` weeks and none in the upload's week, with
+  their latest value per metric. Ingest also drops every name the batch
+  claims: exact reads, applied matches and suggestion targets.
+- **Fit rules:** `rename_fit` uses `RENAME_TOLERANCE = 0.10` for Power, Arena
+  Power and Kills, and `RENAME_HQ_STEP = 1` (HQ equal or one higher).
+  - Kills going down and Power collapsing or jumping 5× come from
+    `plausibility.continuity` ("conflict").
+  - Every metric both sides have must fit, and at least one of
+    `STARTING_METRICS` (Power, ArenaPower, Kills) must be among them.
+  - HQ alone, VS and Tech never start a pair, and VS/Tech never veto one.
+    Within one batch a read carries one dataset's metrics, so a VS or Tech
+    upload suggests nothing. Cross-dataset support from earlier uploads is
+    left to step 6.
+- **Unambiguous:** the read fits exactly one candidate, and every candidate
+  it fits is fitted by no other new read. **This near-miss rule is what keeps
+  leavers and joiners apart.** Two leavers fitting one joiner, one leaver
+  fitting two joiners, or a joiner whose values miss the window (or whose
+  Kills or HQ went down) gives no suggestion. Because the names give no
+  support at all, the tolerance is 10%, against 40% for misread continuity.
+- **Skipped:**
+  - pairs rejected with **Different player** (`rejected_aliases`, keyed by
+    the new name);
+  - reads with a "nobody stored" alias;
+  - candidates whose own key aliases to another name (already consolidated).
+- **Chains (A→B→C):** at C's week both A and B can be candidates. Of a pair
+  linked by an *open* rename suggestion (A→B still unanswered), only the
+  newest name (B) stays a candidate. Without such a link, A and B are two
+  leavers fitting one read: ambiguous, so nothing is suggested. If A→B was
+  accepted, A has no rows left and isn't a candidate. So
+  `bulk-rename-chain` is left alone at upload time, and collapsing chains
+  is step 6's job.
+- **Ingest:** detection runs inside `_resolve_names` after `match_names`,
+  wrapped so a failure only loses the suggestion.
+  - Premium stores `NameSuggestion(kind="rename", ReadName=new,
+    SuggestedName=old, Score=1 - largest relative gap)` through
+    `_store_suggestions`, and the reply shows the 🔁 line from
+    `suggestion_line()` with the existing buttons.
+  - Free counts the renames for the 🔒 upsell line only (shadow mode).
+  - Pasted rows go through the same path.
+- **Tier-3 safety fix (same step):** a read whose key matches exactly one
+  stored name used to be applied regardless of values. It now falls to a
+  suggestion when `continuity` says "conflict" or "doubt" (or a different
+  value is already stored this week). With agreeing values or no history it
+  is applied as before. `reconcile_names` (Free) is unchanged.
+- **Eval:**
+  - `scripts/eval_names.py --renames` scores the 14 fixtures: 5/5 true
+    renames suggested, 0/8 near misses, 0 wrong, and the chain left alone.
+  - `--decoys-only` removes the true names that case or look-alike decoys
+    imitate. With the old tier 3, the scored matcher merged 6 rows (live
+    cache) and 5 rows (synthetic cache) into decoys; with the fix it merges
+    0, and the normal eval numbers are unchanged.
+
 ## Part 5: bulk clean-up on upgrade
 
 A server that ran on Free has probably built up splits that today's narrow

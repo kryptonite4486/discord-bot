@@ -1,6 +1,6 @@
 {
   "_comment": [
-    "Rename-detection fixtures for docs/name-matching-plan.md Part 4 (rollout step 5). Data only; the detector comes later.",
+    "Rename-detection fixtures for docs/name-matching-plan.md Part 4 (rollout step 5). Scored by scripts/eval_names.py --renames against bot/utils/renames.py.",
     "Each case is one channel's history: 'weeks' maps week start -> player -> metrics (stored values). 'current_week' is the upload being ingested; its players are the batch, and any batch name not stored in earlier weeks is a new read (tier 7).",
     "'mode' is 'ingest' (Part 4 detection at upload time) or 'bulk' (Part 5 clean-up over existing data).",
     "'expected' lists the rename suggestions a correct detector makes, as {old, new}. An empty list means: no confident suggestion (ambiguous or not a rename).",

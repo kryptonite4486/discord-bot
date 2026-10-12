@@ -1160,6 +1160,41 @@ class Database:
                 latest[row["PlayerName"]] = float(row["Value"])
         return latest
 
+    async def rename_candidates(
+        self,
+        guild_id: str,
+        channel_id: str,
+        week_start: str,
+        *,
+        since_week: str,
+    ) -> dict[str, dict[str, Any]]:
+        """
+        Players of one guild+channel with rows from ``since_week`` up to (not
+        including) ``week_start`` but none in ``week_start``: the players a
+        new name in this week's upload may be a renamed one of (plan Part 4).
+        {stored name: {"last_week": their latest week, "values": {metric:
+        latest value in that range}}}.
+        """
+        channel_id = str(channel_id)
+        out: dict[str, dict[str, Any]] = {}
+        async with self.conn.execute(
+            """
+            SELECT PlayerName, WeekStart, MetricType, Value FROM WeeklyMetrics
+            WHERE GuildId = ? AND ChannelId = ? AND WeekStart >= ? AND WeekStart < ?
+              AND PlayerName NOT IN (
+                  SELECT PlayerName FROM WeeklyMetrics
+                  WHERE GuildId = ? AND ChannelId = ? AND WeekStart = ?
+              )
+            ORDER BY WeekStart
+            """,
+            (guild_id, channel_id, since_week, week_start, guild_id, channel_id, week_start),
+        ) as cursor:
+            async for row in cursor:
+                entry = out.setdefault(row["PlayerName"], {"last_week": None, "values": {}})
+                entry["last_week"] = row["WeekStart"]
+                entry["values"][row["MetricType"]] = float(row["Value"])
+        return out
+
     async def assign_channel(
         self,
         guild_id: str,
