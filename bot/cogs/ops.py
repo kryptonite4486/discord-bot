@@ -205,6 +205,11 @@ def format_usage_report(
                 "Images per day: "
                 + ", ".join(f"{d[5:]} {int(n)}" for d, n in images_by_day)
             )
+    if totals.get("names_auto") or totals.get("names_suggested"):
+        lines.append(
+            f"Names: **{int(totals.get('names_auto', 0))}** matched to stored players "
+            f"automatically, **{int(totals.get('names_suggested', 0))}** suggested."
+        )
     lines.append("_Wait = average time a batch queued behind other servers' batches._")
     return "\n".join(lines)
 

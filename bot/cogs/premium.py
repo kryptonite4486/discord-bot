@@ -148,6 +148,7 @@ FEATURE_LABELS = {
     "zip_batch": "/ingest zip & batch",
     "advanced_reports": "Player/trend/growth",
     "name_tools": "Duplicate names",
+    "auto_names": "Auto name matching",
     "multi_channel_reports": "Server-wide reports",
     "clean_charts": "Unwatermarked charts",
     "export": "CSV/JSON export",

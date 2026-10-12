@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import sys
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -20,7 +21,7 @@ if str(ROOT) not in sys.path:
 import httpx  # noqa: E402
 
 from bot.cogs.ingest import Ingest, _summary_head  # noqa: E402
-from bot.ocr import vision  # noqa: E402
+from bot.ocr import OCRResult, vision  # noqa: E402
 from bot.utils.archive import ImageSource  # noqa: E402
 
 SAMPLE = ROOT / "samples" / "kills_leaderboard.webp"
@@ -138,6 +139,26 @@ def _cog(max_concurrency: int = 1) -> Ingest:
     return Ingest(SimpleNamespace(settings=settings, db=db))  # type: ignore[arg-type]
 
 
+@contextmanager
+def _fake_pipeline(cog: Ingest, fake_process):
+    """Run ``fake_process(image, kind, ...)`` as each image's OCR step; the
+    (detail, count, names, alerts) it returns becomes that image's saved
+    result. No names are read, so name matching never touches the database."""
+    outcomes: dict[int, tuple] = {}
+
+    async def ocr(image, kind):
+        outcomes[id(image)] = await fake_process(image, kind, "w", "g", "c")
+        return OCRResult(kind=kind, metrics=[], raw_text="", warnings=[])
+
+    async def save(image, *args):
+        return outcomes[id(image)]
+
+    with patch.object(cog, "_ocr_attachment", side_effect=ocr), patch.object(
+        cog, "_save_result", side_effect=save
+    ):
+        yield
+
+
 def _images(prefix: str, n: int) -> list[ImageSource]:
     return [ImageSource(key=f"{prefix}{i}", filename=f"{prefix}{i}.png", data=b"") for i in range(n)]
 
@@ -162,7 +183,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
             if index == 0:
                 queued.append(text)
 
-        with patch.object(cog, "_process_attachment", side_effect=fake_process):
+        with _fake_pipeline(cog, fake_process):
             await asyncio.gather(
                 *(
                     cog._process_attachments(
@@ -194,7 +215,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0)
             return "detail", 1, {"P"}, []
 
-        with patch.object(cog, "_process_attachment", side_effect=fake_process):
+        with _fake_pipeline(cog, fake_process):
             tasks = []
             for guild, prefix in (("A", "a"), ("A", "x"), ("A", "y"), ("B", "b")):
                 tasks.append(
@@ -226,7 +247,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                     notices[guild].append(text)
             return progress
 
-        with patch.object(cog, "_process_attachment", side_effect=fake_process):
+        with _fake_pipeline(cog, fake_process):
             tasks = []
             for guild in ("A", "A", "B"):
                 tasks.append(
@@ -256,7 +277,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
             running -= 1
             return "detail", 1, {"P"}, []
 
-        with patch.object(cog, "_process_attachment", side_effect=fake_process):
+        with _fake_pipeline(cog, fake_process):
             await asyncio.gather(
                 *(
                     cog._process_attachments(_images(p, 2), "kills", "w", "g", "c")
@@ -281,7 +302,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
             ImageSource(key=name, filename=name, data=b"")
             for name in ("ok.png", "empty.png", "shots.zip/bad.png")
         ]
-        with patch.object(cog, "_process_attachment", side_effect=fake_process):
+        with _fake_pipeline(cog, fake_process):
             summary = await cog._process_attachments(images, "kills", "w", "g", "c")
         head = _summary_head(summary)
         self.assertIn("✅ 1 saved · ⚠️ 1 no players found · ❌ 1 failed", head)

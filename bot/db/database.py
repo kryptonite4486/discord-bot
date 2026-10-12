@@ -25,6 +25,10 @@ USAGE_KINDS = (
     "ocr_failed",
     "ocr_seconds",
     "ocr_wait_seconds",
+    # Name matching (bot/utils/names.py): reads saved under a stored name
+    # automatically, and reads offered to a person as a possible match.
+    "names_auto",
+    "names_suggested",
 )
 
 SCHEMA_SQL = """
@@ -712,6 +716,39 @@ class Database:
         async with self.conn.execute(sql, params) as cursor:
             async for row in cursor:
                 latest[row["PlayerName"].lower()] = float(row["Value"])
+        return latest
+
+    async def last_metric_values(
+        self,
+        guild_id: str,
+        channel_id: str,
+        metric_type: str,
+        *,
+        before_week: str,
+        since_week: str | None = None,
+    ) -> dict[str, float]:
+        """
+        Every player's most recent ``metric_type`` value in one guild+channel
+        from weeks before ``before_week`` (and on/after ``since_week``), keyed
+        by the stored spelling. Name matching uses it for value continuity
+        and to find roster members missing from a batch.
+        """
+        since_sql = " AND WeekStart >= ?" if since_week else ""
+        params: list[Any] = [guild_id, str(channel_id), metric_type, before_week]
+        if since_week:
+            params.append(since_week)
+        latest: dict[str, float] = {}
+        async with self.conn.execute(
+            f"""
+            SELECT PlayerName, Value FROM WeeklyMetrics
+            WHERE GuildId = ? AND ChannelId = ? AND MetricType = ?
+              AND WeekStart < ?{since_sql}
+            ORDER BY WeekStart
+            """,
+            params,
+        ) as cursor:
+            async for row in cursor:
+                latest[row["PlayerName"]] = float(row["Value"])
         return latest
 
     async def assign_channel(

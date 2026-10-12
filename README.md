@@ -203,6 +203,14 @@ Week accepts `YYYY-MM-DD`, `current`, or `last` (normalized to that week's Sunda
 
 `/ingest image` accepts up to **10** attachment slots (`image` … `image10`) — Discord’s per-message limit. Multi-select on a single slot usually only sends the first file; fill slots separately or use **`/ingest batch`** for larger Versus/Tech dumps: send several messages of up to 10 images, each @mentioning the bot (on a phone you can pick 10 photos at once), then send `@LastZ Assistant done`. Messages that don't @mention the bot are ignored: without the Message Content intent, Discord only shows the bot messages that mention it. Mention the bot itself, not its role.
 
+**Player names.** Each channel's players are matched by name, and the vision model sometimes misreads one (`Kyokilla` for `KyoKilla`). Before saving, every name read in one request (all the screenshots of an `/ingest image`, `zip` or `batch`, or all the rows of `/ingest text`) is matched against the names already stored in that channel, never other channels:
+
+- **Every plan:** differences only in capitalisation, look-alike characters (`0`/`o`, `1`/`l`/`i`, `5`/`s`) or stray symbols are saved under the stored spelling, and the reply says so (🔤 `matched`). Genuinely different names such as `Player1` and `Player2` never merge.
+- **Alliance and Command (automatic name matching):** the same, plus close misspellings scored by an edit distance that knows OCR's usual confusions (`rn`/`m`, `vv`/`w`, `cl`/`d`, `8`/`b`, `2`/`z`). A close match with a clear lead over the next-closest stored name (similarity 0.88+, 0.08 ahead) is applied (🔤). A weaker or contested one is saved under the name as read and listed as ❓ `` `Kyokila` may be `KyoKilla` `` so someone can fix it with `/admin rename-player`. Stored values are a second opinion: Power or Arena Power within 40% of the player's last value adds confidence, and a value the plausibility checks would flag (Power jumping 5x or collapsing, Kills going down, or a different value than the player already has this week) turns a match into a suggestion. A stored player missing from the upload whose values agree and who is the only close name can be matched with a lower score. Names of 4 characters or fewer, and names whose numbers differ (`Louis153`/`Louis154`), are never matched this way.
+- **Within one request** a stored name is used once: if it is read exactly on any screenshot, no other name is folded into it, and two names claiming the same player are both only suggested. A wrong merge can't be undone with a rename, while a split shows up in `/admin duplicates` and takes one rename to fix, so the matcher leaves anything uncertain to a person.
+
+On Free, the reply adds a 🔒 line when automatic matching would have matched more names. While `TIERS_ENFORCED` is off, every server gets automatic matching. Each request logs its counts per tier (`Name matching ... tiers=`), and `names_auto` / `names_suggested` are added to the usage ledger (`/ops usage`). The design and its later steps are in `docs/name-matching-plan.md`.
+
 **Zip uploads.** `/ingest zip` and `/ingest batch` accept `.zip` archives of screenshots. Images are processed in filename order, and folders, `__MACOSX/`, dotfiles and non-image files are skipped. Limits: 50 images per run, 20 MB per image and 200 MB in total after unzipping. The zip itself must fit your server's Discord upload limit (10 MB without boosts). Screenshots barely compress, so large sets may need splitting across several zips in `/ingest batch`. Progress is posted as a channel message, and results that finish after Discord's 15-minute interaction window are posted to the channel with a mention.
 
 ### Reports
@@ -230,6 +238,7 @@ Each server is on **Free**, **Alliance** or **Command**: the highest plan among 
 | `/ingest zip`, `/ingest batch` | Alliance |
 | `/report player`, `/report trend`, `/report growth` | Alliance |
 | `/admin duplicates`, `/admin rename-player` | Alliance |
+| Automatic name matching (close misspellings; see Ingestion) | Alliance |
 | `/data export` | Alliance |
 | Reports over more than one channel | Command |
 
@@ -330,7 +339,7 @@ Trivia keeps totals per player per server in `TriviaScore (GuildId, UserId, Mode
 
 Deleted data still exists in backups until they age out, at most `BACKUP_MAX_AGE_DAYS` (default 30) days after the deletion, while the bot is running. So with the defaults, a removed server's data is fully gone within about 60 days of the bot's removal (30 days' retention plus 30 days of backups), or 30 days after `/data delete`. Usage counters (`UsageLedger`) are not deleted; they hold only per-day counts, no player data. Nor are subscription records (`GuildEntitlement`, `EntitlementAudit`) or `TrialClaim` (server ID, trial start date and the owner's user ID), which keeps the free trial to once per server and once per owner. `FreeOcrLink` (who used OCR in which Free server, for the Free-server cap) is deleted with the server's data, and otherwise 30 days after its last use.
 
-OCR usage is counted per server in `UsageLedger (GuildId, Day, Kind, Amount)`, one row per UTC day per measure: `ocr_batches`, `ocr_images` (every image sent to the vision model, failed ones included), `ocr_failed`, `ocr_seconds` and `ocr_wait_seconds` (time batches spent queued behind other batches). `/ops usage` reports it. The weekly screenshot quota reads it (when tiers are enforced); the per-user rate limit and Free-server cap are separate (see Ingestion and Plans) and `/ops abuse` shows them.
+OCR usage is counted per server in `UsageLedger (GuildId, Day, Kind, Amount)`, one row per UTC day per measure: `ocr_batches`, `ocr_images` (every image sent to the vision model, failed ones included), `ocr_failed`, `ocr_seconds`, `ocr_wait_seconds` (time batches spent queued behind other batches), and `names_auto` / `names_suggested` (names matched to stored players automatically, or suggested; see Ingestion). `/ops usage` reports it. The weekly screenshot quota reads it (when tiers are enforced); the per-user rate limit and Free-server cap are separate (see Ingestion and Plans) and `/ops abuse` shows them.
 
 Ingest always writes the current channel’s ID. Default reports filter to the current
 channel. Pass `scope: Entire server` on report commands for a multi-channel breakout

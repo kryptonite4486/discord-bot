@@ -30,6 +30,7 @@ FEATURE_NAMES = {
     "zip_batch": "`/ingest zip` and `/ingest batch`",
     "advanced_reports": "`/report player`, `/report trend` and `/report growth`",
     "name_tools": "`/admin duplicates` and `/admin rename-player`",
+    "auto_names": "automatic matching of misread player names",
     "multi_channel_reports": "reports covering more than one channel",
     "clean_charts": "charts without the Free-plan watermark",
     "export": "CSV and JSON exports (`/data export`)",
@@ -71,7 +72,7 @@ MID = TierPolicy(
     history_weeks=26,
     max_channels=3,
     features=frozenset(
-        {"zip_batch", "advanced_reports", "name_tools", "clean_charts", "export"}
+        {"zip_batch", "advanced_reports", "name_tools", "auto_names", "clean_charts", "export"}
     ),
     queue_priority=1,
 )
