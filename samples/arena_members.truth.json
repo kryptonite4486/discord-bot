@@ -1,0 +1,18 @@
+{
+  "image": "arena_members.png",
+  "kind": "arena",
+  "rows": [
+    {"player": "Space C0wboy", "hq": 24, "power": 8300000},
+    {"player": "Vexx23", "hq": 24, "power": 10400000},
+    {"player": "S0FIA", "hq": 26, "power": 10900000},
+    {"player": "EnemyHelicopter", "hq": 28, "power": 34800000},
+    {"player": "MiniAB", "hq": 23, "power": 3900000},
+    {"player": "Ciezee", "hq": 25, "power": 8400000},
+    {"player": "KBeezCONC", "hq": 27, "power": 26300000},
+    {"player": "Chezstar800", "hq": 24, "power": 13100000}
+  ],
+  "notes": [
+    "Arena cards store only ArenaPower (the power figure); hq is transcribed for completeness but the pipeline drops it.",
+    "Production also holds a one-row 'Giezee' split of Ciezee (C read as G)."
+  ]
+}

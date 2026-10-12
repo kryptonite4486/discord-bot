@@ -1,0 +1,10 @@
+{
+  "image": "general_profile.png",
+  "kind": "general",
+  "rows": [
+    {"player": "PrincessPea", "hq": 24, "power": 65400000}
+  ],
+  "notes": [
+    "Profile header: R5 is the rank badge, not part of the name."
+  ]
+}

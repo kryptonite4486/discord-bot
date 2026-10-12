@@ -1,0 +1,17 @@
+{
+  "image": "general_members.png",
+  "kind": "general",
+  "rows": [
+    {"player": "Space C0wboy", "hq": 23, "power": 50000000},
+    {"player": "EnemyHelicopter", "hq": 27, "power": 99100000},
+    {"player": "KBeezCONC", "hq": 25, "power": 96100000},
+    {"player": "S0FIA", "hq": 25, "power": 78200000},
+    {"player": "MiniAB", "hq": 22, "power": 49300000},
+    {"player": "Chezstar800", "hq": 24, "power": 52900000},
+    {"player": "Wild Bèard", "hq": 24, "power": 60400000}
+  ],
+  "notes": [
+    "Space C0wboy and S0FIA use the digit 0 (narrow glyph at 4x zoom).",
+    "Wild Bèard has a grave accent (U+00E8). Production has stored it as 'Wild Beard', 'Wild Bèard' and 'Wild Béard', so the model's read of the accent is unstable."
+  ]
+}

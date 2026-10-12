@@ -1,0 +1,46 @@
+{
+  "image": "versus_leaderboard.png",
+  "kind": "versus",
+  "source": "live",
+  "model": "Qwen2.5-VL-7B-Instruct-4bit",
+  "recorded_at": "2026-10-12T15:19:05+00:00",
+  "warnings": [],
+  "raw_text": "```json\n[\n    {\"player\":\"1Parzival1\",\"value\":167040},\n    {\"player\":\"93NAT93\",\"value\":161180},\n    {\"player\":\"EscapefromNY\",\"value\":144960},\n    {\"player\":\"Babylon 4\",\"value\":127560},\n    {\"player\":\"zippyfinny\",\"value\":121220},\n    {\"player\":\"Zeus el great\",\"value\":117660},\n    {\"player\":\"lastwarrior\",\"value\":117600}\n]\n```",
+  "rows": [
+    {
+      "player": "1Parzival1",
+      "metric": "VersusPoints",
+      "value": 167040.0
+    },
+    {
+      "player": "93NAT93",
+      "metric": "VersusPoints",
+      "value": 161180.0
+    },
+    {
+      "player": "EscapefromNY",
+      "metric": "VersusPoints",
+      "value": 144960.0
+    },
+    {
+      "player": "Babylon 4",
+      "metric": "VersusPoints",
+      "value": 127560.0
+    },
+    {
+      "player": "zippyfinny",
+      "metric": "VersusPoints",
+      "value": 121220.0
+    },
+    {
+      "player": "Zeus el great",
+      "metric": "VersusPoints",
+      "value": 117660.0
+    },
+    {
+      "player": "lastwarrior",
+      "metric": "VersusPoints",
+      "value": 117600.0
+    }
+  ]
+}

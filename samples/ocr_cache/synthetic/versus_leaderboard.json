@@ -1,0 +1,65 @@
+{
+  "image": "versus_leaderboard.png",
+  "kind": "versus",
+  "source": "synthetic",
+  "_comment": "Built from the truth file with the misreads below injected; not a model reply.",
+  "synthetic_misreads": [
+    {
+      "truth": "1Parzival1",
+      "read": "lParzival1",
+      "why": "look-alike: 1 read as l"
+    },
+    {
+      "truth": "Babylon 4",
+      "read": "Babylon4",
+      "why": "dropped space"
+    },
+    {
+      "truth": "lastwarrior",
+      "read": "Iastwarrior",
+      "why": "look-alike: l read as capital I"
+    },
+    {
+      "truth": "zippyfinny",
+      "read": "zippyfiny",
+      "why": "dropped letter; player not in roster"
+    }
+  ],
+  "rows": [
+    {
+      "player": "lParzival1",
+      "metric": "VersusPoints",
+      "value": 167040.0
+    },
+    {
+      "player": "93NAT93",
+      "metric": "VersusPoints",
+      "value": 161180.0
+    },
+    {
+      "player": "EscapefromNY",
+      "metric": "VersusPoints",
+      "value": 144960.0
+    },
+    {
+      "player": "Babylon4",
+      "metric": "VersusPoints",
+      "value": 127560.0
+    },
+    {
+      "player": "zippyfiny",
+      "metric": "VersusPoints",
+      "value": 121220.0
+    },
+    {
+      "player": "Zeus el great",
+      "metric": "VersusPoints",
+      "value": 117660.0
+    },
+    {
+      "player": "Iastwarrior",
+      "metric": "VersusPoints",
+      "value": 117600.0
+    }
+  ]
+}

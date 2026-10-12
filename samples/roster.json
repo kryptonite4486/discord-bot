@@ -1,0 +1,304 @@
+{
+  "_comment": "Fake stored roster for one guild + channel, used by scripts/eval_names.py. 'players' maps each stored name to its WeeklyMetrics row count (what player_name_counts returns). 'left_out' are true names deliberately missing, so their reads must stay new players. 'decoys' are different players whose names are close to a true name; mapping a read to one is a false merge. 'last_values' is each stored player's most recent value per metric, for matchers that use value continuity. Decoy values are deliberately far from the true player's.",
+  "guild_id": "eval-guild",
+  "channel_id": "eval-channel",
+  "left_out": [
+    "TRACEofBUFFALO",
+    "zippyfinny",
+    "Ciezee",
+    "Zeus el great"
+  ],
+  "decoys": [
+    {
+      "name": "GRACEofBUFFALO",
+      "looks_like": "TRACEofBUFFALO",
+      "kind": "one-char"
+    },
+    {
+      "name": "zippyfinny2",
+      "looks_like": "zippyfinny",
+      "kind": "one-char"
+    },
+    {
+      "name": "Cieze",
+      "looks_like": "Ciezee",
+      "kind": "one-char"
+    },
+    {
+      "name": "Zeus de great",
+      "looks_like": "Zeus el great",
+      "kind": "one-char"
+    },
+    {
+      "name": "Vexx22",
+      "looks_like": "Vexx23",
+      "kind": "one-char"
+    },
+    {
+      "name": "Louis135",
+      "looks_like": "Louis153",
+      "kind": "one-char"
+    },
+    {
+      "name": "1Parzival2",
+      "looks_like": "1Parzival1",
+      "kind": "one-char"
+    },
+    {
+      "name": "zena76",
+      "looks_like": "zena75",
+      "kind": "one-char"
+    },
+    {
+      "name": "Babylon 5",
+      "looks_like": "Babylon 4",
+      "kind": "one-char"
+    },
+    {
+      "name": "2Faces",
+      "looks_like": "2Face",
+      "kind": "one-char"
+    },
+    {
+      "name": "93NAT92",
+      "looks_like": "93NAT93",
+      "kind": "one-char"
+    },
+    {
+      "name": "Chezstar8000",
+      "looks_like": "Chezstar800",
+      "kind": "one-char"
+    },
+    {
+      "name": "EnemyHelicopter2",
+      "looks_like": "EnemyHelicopter",
+      "kind": "one-char"
+    },
+    {
+      "name": "kbeezconc",
+      "looks_like": "KBeezCONC",
+      "kind": "case"
+    },
+    {
+      "name": "MlniAB",
+      "looks_like": "MiniAB",
+      "kind": "lookalike"
+    }
+  ],
+  "players": {
+    "1Parzival1": 13,
+    "1Parzival2": 2,
+    "2Face": 13,
+    "2Faces": 2,
+    "93NAT92": 3,
+    "93NAT93": 14,
+    "Apex": 11,
+    "AshenWolf": 2,
+    "Babylon 4": 9,
+    "Babylon 5": 2,
+    "Barricade": 12,
+    "Bramblethorn": 9,
+    "Bulwark": 2,
+    "CaptainKraken": 7,
+    "Chezstar800": 13,
+    "Chezstar8000": 2,
+    "Cieze": 3,
+    "Cinder": 1,
+    "Cobalt": 4,
+    "DeadEye": 12,
+    "DuskRider": 3,
+    "Dynamo": 7,
+    "EchoSix": 12,
+    "Ember": 7,
+    "Emberfall": 6,
+    "EnemyHelicopter": 5,
+    "EnemyHelicopter2": 2,
+    "EscapefromNY": 14,
+    "Foxtrot": 5,
+    "FrostByte": 3,
+    "GhostMarrow": 8,
+    "GRACEofBUFFALO": 1,
+    "Grimm": 11,
+    "HavocX": 10,
+    "HollowPoint": 7,
+    "Inferno77": 11,
+    "IronVeil": 1,
+    "Jinx404": 11,
+    "Juggernaut": 8,
+    "KaosTheory": 2,
+    "KBeezCONC": 7,
+    "kbeezconc": 3,
+    "KillJoy": 5,
+    "lastwarrior": 11,
+    "Lockjaw": 12,
+    "Louis135": 3,
+    "Louis153": 9,
+    "LunarMoth": 9,
+    "Mad Hatter88": 10,
+    "MiniAB": 10,
+    "MlniAB": 1,
+    "Mongoose": 7,
+    "NightOwl": 6,
+    "Nomad": 11,
+    "Obsidian": 6,
+    "Outlaw": 6,
+    "Phantom": 1,
+    "PrincessPea": 6,
+    "Pyrestorm": 12,
+    "Quasar": 8,
+    "QuietRiot": 6,
+    "Raptor": 6,
+    "RustBucket": 10,
+    "S0FIA": 9,
+    "Sable": 3,
+    "Schmagalicious": 6,
+    "ShadowFax": 8,
+    "Space C0wboy": 9,
+    "Talon": 10,
+    "TankGirl": 10,
+    "Umbra": 2,
+    "UrbanLegend": 8,
+    "Vandal": 8,
+    "Vexx22": 1,
+    "Vexx23": 4,
+    "VoidWalker": 2,
+    "WarPig": 2,
+    "Wild Bèard": 4,
+    "Wraith": 1,
+    "XenoPhage": 5,
+    "Xylo": 4,
+    "YellowJacket": 8,
+    "Yeti": 5,
+    "Zealot": 3,
+    "ZedsDead": 12,
+    "zena75": 5,
+    "zena76": 3,
+    "Zeus de great": 1,
+    "zippyfinny2": 1
+  },
+  "last_values": {
+    "1Parzival1": {
+      "VersusPoints": 157411
+    },
+    "1Parzival2": {
+      "VersusPoints": 52300
+    },
+    "2Face": {
+      "Kills": 653054
+    },
+    "2Faces": {
+      "Kills": 75000
+    },
+    "93NAT92": {
+      "VersusPoints": 45000
+    },
+    "93NAT93": {
+      "VersusPoints": 155040
+    },
+    "Babylon 4": {
+      "VersusPoints": 122194
+    },
+    "Babylon 5": {
+      "VersusPoints": 38900
+    },
+    "Chezstar800": {
+      "ArenaPower": 12494791,
+      "HQLevel": 24,
+      "Power": 52295634
+    },
+    "Chezstar8000": {
+      "HQLevel": 18,
+      "Power": 14700000
+    },
+    "Cieze": {
+      "ArenaPower": 2100000
+    },
+    "EnemyHelicopter": {
+      "ArenaPower": 33269452,
+      "HQLevel": 27,
+      "Power": 104870392,
+      "Kills": 1008653
+    },
+    "EnemyHelicopter2": {
+      "HQLevel": 16,
+      "Power": 9800000
+    },
+    "EscapefromNY": {
+      "Kills": 550471,
+      "Power": 54714561,
+      "VersusPoints": 140370
+    },
+    "GRACEofBUFFALO": {
+      "Power": 18200000
+    },
+    "KBeezCONC": {
+      "ArenaPower": 25454128,
+      "HQLevel": 25,
+      "Power": 63227376,
+      "Kills": 939166
+    },
+    "kbeezconc": {
+      "Kills": 41000
+    },
+    "lastwarrior": {
+      "VersusPoints": 111919
+    },
+    "Louis135": {
+      "Kills": 120400
+    },
+    "Louis153": {
+      "Kills": 414899
+    },
+    "MiniAB": {
+      "ArenaPower": 3640832,
+      "HQLevel": 22,
+      "Power": 47521612
+    },
+    "MlniAB": {
+      "HQLevel": 17,
+      "Power": 11200000
+    },
+    "PrincessPea": {
+      "HQLevel": 24,
+      "Power": 61958427
+    },
+    "S0FIA": {
+      "ArenaPower": 10518143,
+      "HQLevel": 25,
+      "Power": 76994331,
+      "Kills": 567550
+    },
+    "Schmagalicious": {
+      "Kills": 784818
+    },
+    "Space C0wboy": {
+      "ArenaPower": 8191037,
+      "HQLevel": 23,
+      "Power": 47684470
+    },
+    "Vexx22": {
+      "Kills": 98000,
+      "ArenaPower": 2600000
+    },
+    "Vexx23": {
+      "ArenaPower": 9717200,
+      "Kills": 492757
+    },
+    "Wild Bèard": {
+      "HQLevel": 24,
+      "Power": 58189354
+    },
+    "zena75": {
+      "Power": 29550210
+    },
+    "zena76": {
+      "Power": 12400000
+    },
+    "Zeus de great": {
+      "VersusPoints": 61500
+    },
+    "zippyfinny2": {
+      "VersusPoints": 40100
+    }
+  }
+}

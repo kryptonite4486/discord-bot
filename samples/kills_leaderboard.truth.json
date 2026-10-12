@@ -1,0 +1,17 @@
+{
+  "image": "kills_leaderboard.webp",
+  "kind": "kills",
+  "rows": [
+    {"player": "EnemyHelicopter", "value": 1078263},
+    {"player": "KBeezCONC", "value": 1005842},
+    {"player": "Schmagalicious", "value": 815445},
+    {"player": "2Face", "value": 688506},
+    {"player": "S0FIA", "value": 601931},
+    {"player": "EscapefromNY", "value": 585082},
+    {"player": "Vexx23", "value": 512140},
+    {"player": "Louis153", "value": 443341}
+  ],
+  "notes": [
+    "S0FIA: the second character is the digit 0 (narrower than the letter O at 4x zoom)."
+  ]
+}

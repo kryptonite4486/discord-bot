@@ -1,0 +1,188 @@
+{
+  "_comment": [
+    "Rename-detection fixtures for docs/name-matching-plan.md Part 4 (rollout step 5). Data only; the detector comes later.",
+    "Each case is one channel's history: 'weeks' maps week start -> player -> metrics (stored values). 'current_week' is the upload being ingested; its players are the batch, and any batch name not stored in earlier weeks is a new read (tier 7).",
+    "'mode' is 'ingest' (Part 4 detection at upload time) or 'bulk' (Part 5 clean-up over existing data).",
+    "'expected' lists the rename suggestions a correct detector makes, as {old, new}. An empty list means: no confident suggestion (ambiguous or not a rename).",
+    "Rules being tested (Part 4): candidates have rows in the last 2 weeks but none in the current week; member cards need HQ equal or +1 and Power within 10%; Power/Kills leaderboards need the value within 10% and Kills not lower; VS/Tech never start a suggestion alone; exactly one candidate must fit, and no other new name may fit the same candidate.",
+    "Stable players (Steady*, Anchor*) appear every week so each history looks like a real alliance."
+  ],
+  "cases": [
+    {
+      "id": "card-rename-same-hq",
+      "mode": "ingest",
+      "kind": "general",
+      "description": "KyoKilla stops, IceQueen starts next week with the same HQ and Power +2%.",
+      "current_week": "2026-10-11",
+      "weeks": {
+        "2026-09-27": {"KyoKilla": {"HQLevel": 24, "Power": 55000000}, "SteadyA": {"HQLevel": 26, "Power": 80000000}, "SteadyB": {"HQLevel": 22, "Power": 31000000}},
+        "2026-10-04": {"KyoKilla": {"HQLevel": 24, "Power": 56100000}, "SteadyA": {"HQLevel": 26, "Power": 81500000}, "SteadyB": {"HQLevel": 22, "Power": 31800000}},
+        "2026-10-11": {"IceQueen": {"HQLevel": 24, "Power": 57200000}, "SteadyA": {"HQLevel": 26, "Power": 82900000}, "SteadyB": {"HQLevel": 22, "Power": 32400000}}
+      },
+      "expected": [{"old": "KyoKilla", "new": "IceQueen"}]
+    },
+    {
+      "id": "card-rename-hq-plus-one",
+      "mode": "ingest",
+      "kind": "general",
+      "description": "Bramble renames to Thornfield in the same week as an HQ upgrade (HQ +1 is allowed).",
+      "current_week": "2026-10-11",
+      "weeks": {
+        "2026-10-04": {"Bramble": {"HQLevel": 22, "Power": 40200000}, "SteadyA": {"HQLevel": 26, "Power": 81500000}},
+        "2026-10-11": {"Thornfield": {"HQLevel": 23, "Power": 42900000}, "SteadyA": {"HQLevel": 26, "Power": 82900000}}
+      },
+      "expected": [{"old": "Bramble", "new": "Thornfield"}]
+    },
+    {
+      "id": "power-leaderboard-rename",
+      "mode": "ingest",
+      "kind": "power",
+      "description": "OldGuard leaves the Power leaderboard, NewDawn appears at +1.8%.",
+      "current_week": "2026-10-11",
+      "weeks": {
+        "2026-09-27": {"OldGuard": {"Power": 61300000}, "AnchorA": {"Power": 90000000}, "AnchorB": {"Power": 45000000}},
+        "2026-10-04": {"OldGuard": {"Power": 62000000}, "AnchorA": {"Power": 91000000}, "AnchorB": {"Power": 45500000}},
+        "2026-10-11": {"NewDawn": {"Power": 63100000}, "AnchorA": {"Power": 92000000}, "AnchorB": {"Power": 46000000}}
+      },
+      "expected": [{"old": "OldGuard", "new": "NewDawn"}]
+    },
+    {
+      "id": "kills-leaderboard-rename",
+      "mode": "ingest",
+      "kind": "kills",
+      "description": "Reaper renames to GrimR; Kills keep rising.",
+      "current_week": "2026-10-11",
+      "weeks": {
+        "2026-09-27": {"Reaper": {"Kills": 400000}, "AnchorA": {"Kills": 900000}},
+        "2026-10-04": {"Reaper": {"Kills": 410000}, "AnchorA": {"Kills": 925000}},
+        "2026-10-11": {"GrimR": {"Kills": 415500}, "AnchorA": {"Kills": 950000}}
+      },
+      "expected": [{"old": "Reaper", "new": "GrimR"}]
+    },
+    {
+      "id": "kills-went-down",
+      "mode": "ingest",
+      "kind": "kills",
+      "description": "Near miss: Reaper leaves, Scythe joins within 5% but with FEWER kills. Kills never drop, so this is a different player.",
+      "current_week": "2026-10-11",
+      "weeks": {
+        "2026-10-04": {"Reaper": {"Kills": 410000}, "AnchorA": {"Kills": 925000}},
+        "2026-10-11": {"Scythe": {"Kills": 392000}, "AnchorA": {"Kills": 950000}}
+      },
+      "expected": []
+    },
+    {
+      "id": "two-leavers-one-joiner",
+      "mode": "ingest",
+      "kind": "general",
+      "description": "Near miss: Alpha and Bravo both leave with similar Power and the same HQ; Charlie fits both. Ambiguous, so no suggestion.",
+      "current_week": "2026-10-11",
+      "weeks": {
+        "2026-10-04": {"Alpha": {"HQLevel": 24, "Power": 50000000}, "Bravo": {"HQLevel": 24, "Power": 51000000}, "SteadyA": {"HQLevel": 26, "Power": 81500000}},
+        "2026-10-11": {"Charlie": {"HQLevel": 24, "Power": 50800000}, "SteadyA": {"HQLevel": 26, "Power": 82900000}}
+      },
+      "expected": []
+    },
+    {
+      "id": "one-leaver-two-joiners",
+      "mode": "ingest",
+      "kind": "general",
+      "description": "Near miss: Delta leaves; Echo and Foxtrot both join with Power within 2% and the same HQ. Two new names fit one candidate, so no suggestion.",
+      "current_week": "2026-10-11",
+      "weeks": {
+        "2026-10-04": {"Delta": {"HQLevel": 23, "Power": 45000000}, "SteadyA": {"HQLevel": 26, "Power": 81500000}},
+        "2026-10-11": {"Echo": {"HQLevel": 23, "Power": 45500000}, "Foxtrot": {"HQLevel": 23, "Power": 44600000}, "SteadyA": {"HQLevel": 26, "Power": 82900000}}
+      },
+      "expected": []
+    },
+    {
+      "id": "leaver-still-present-this-week",
+      "mode": "ingest",
+      "kind": "power",
+      "description": "Near miss: Golf has a row this week from an earlier screenshot, and Hotel joins with Power within 1%. Golf is not missing, so it is not a candidate.",
+      "current_week": "2026-10-11",
+      "weeks": {
+        "2026-10-04": {"Golf": {"Power": 38000000}, "AnchorA": {"Power": 91000000}},
+        "2026-10-11": {"Golf": {"Power": 38400000}, "Hotel": {"Power": 38200000}, "AnchorA": {"Power": 92000000}}
+      },
+      "expected": []
+    },
+    {
+      "id": "hq-lower",
+      "mode": "ingest",
+      "kind": "general",
+      "description": "Near miss: India leaves at HQ 25; Juliet joins at HQ 21 with Power within 1%. HQ never drops, so a different player.",
+      "current_week": "2026-10-11",
+      "weeks": {
+        "2026-10-04": {"India": {"HQLevel": 25, "Power": 51000000}, "SteadyA": {"HQLevel": 26, "Power": 81500000}},
+        "2026-10-11": {"Juliet": {"HQLevel": 21, "Power": 50500000}, "SteadyA": {"HQLevel": 26, "Power": 82900000}}
+      },
+      "expected": []
+    },
+    {
+      "id": "power-out-of-range",
+      "mode": "ingest",
+      "kind": "power",
+      "description": "Near miss: Kilo leaves at 50M; Lima joins at 58M (+16%), outside the 10% window.",
+      "current_week": "2026-10-11",
+      "weeks": {
+        "2026-10-04": {"Kilo": {"Power": 50000000}, "AnchorA": {"Power": 91000000}},
+        "2026-10-11": {"Lima": {"Power": 58000000}, "AnchorA": {"Power": 92000000}}
+      },
+      "expected": []
+    },
+    {
+      "id": "versus-only",
+      "mode": "ingest",
+      "kind": "versus",
+      "description": "Near miss: Mike leaves the VS board, November joins with nearly the same points. VS alone never starts a rename suggestion.",
+      "current_week": "2026-10-11",
+      "weeks": {
+        "2026-10-04": {"Mike": {"VersusPoints": 120000}, "AnchorA": {"VersusPoints": 160000}},
+        "2026-10-11": {"November": {"VersusPoints": 121000}, "AnchorA": {"VersusPoints": 158000}}
+      },
+      "expected": []
+    },
+    {
+      "id": "leaver-too-old",
+      "mode": "ingest",
+      "kind": "general",
+      "description": "Near miss: Oscar was last seen 4 weeks ago; Papa joins with matching stats. Outside the 2-week window.",
+      "current_week": "2026-10-11",
+      "weeks": {
+        "2026-09-13": {"Oscar": {"HQLevel": 24, "Power": 47000000}, "SteadyA": {"HQLevel": 26, "Power": 78000000}},
+        "2026-09-20": {"SteadyA": {"HQLevel": 26, "Power": 79000000}},
+        "2026-09-27": {"SteadyA": {"HQLevel": 26, "Power": 80000000}},
+        "2026-10-04": {"SteadyA": {"HQLevel": 26, "Power": 81500000}},
+        "2026-10-11": {"Papa": {"HQLevel": 24, "Power": 47500000}, "SteadyA": {"HQLevel": 26, "Power": 82900000}}
+      },
+      "expected": []
+    },
+    {
+      "id": "rename-plus-unrelated-joiner",
+      "mode": "ingest",
+      "kind": "general",
+      "description": "Quebec renames to Romeo (same HQ, +1.5% Power) while Sierra, a genuinely new and much smaller player, joins the same week. Only Quebec -> Romeo is suggested.",
+      "current_week": "2026-10-11",
+      "weeks": {
+        "2026-10-04": {"Quebec": {"HQLevel": 25, "Power": 66000000}, "SteadyA": {"HQLevel": 26, "Power": 81500000}},
+        "2026-10-11": {"Romeo": {"HQLevel": 25, "Power": 67000000}, "Sierra": {"HQLevel": 15, "Power": 6200000}, "SteadyA": {"HQLevel": 26, "Power": 82900000}}
+      },
+      "expected": [{"old": "Quebec", "new": "Romeo"}]
+    },
+    {
+      "id": "bulk-rename-chain",
+      "mode": "bulk",
+      "kind": "general",
+      "description": "Bulk clean-up: Tango -> Uniform -> Victor, each name's last week directly followed by the next one's first. The chain collapses to the newest name.",
+      "current_week": "2026-10-04",
+      "weeks": {
+        "2026-09-13": {"Tango": {"HQLevel": 23, "Power": 40000000}, "SteadyA": {"HQLevel": 26, "Power": 78000000}},
+        "2026-09-20": {"Tango": {"HQLevel": 23, "Power": 41000000}, "SteadyA": {"HQLevel": 26, "Power": 79000000}},
+        "2026-09-27": {"Uniform": {"HQLevel": 24, "Power": 42500000}, "SteadyA": {"HQLevel": 26, "Power": 80000000}},
+        "2026-10-04": {"Victor": {"HQLevel": 24, "Power": 43800000}, "SteadyA": {"HQLevel": 26, "Power": 81500000}}
+      },
+      "expected": [{"old": "Tango", "new": "Victor"}, {"old": "Uniform", "new": "Victor"}]
+    }
+  ]
+}

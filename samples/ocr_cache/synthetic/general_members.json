@@ -1,0 +1,100 @@
+{
+  "image": "general_members.png",
+  "kind": "general",
+  "source": "synthetic",
+  "_comment": "Built from the truth file with the misreads below injected; not a model reply.",
+  "synthetic_misreads": [
+    {
+      "truth": "Space C0wboy",
+      "read": "Space Cowboy",
+      "why": "look-alike: 0 read as o"
+    },
+    {
+      "truth": "MiniAB",
+      "read": "MiniA8",
+      "why": "B read as 8"
+    },
+    {
+      "truth": "Chezstar800",
+      "read": "Chezstar8OO",
+      "why": "look-alike: 0 read as O"
+    },
+    {
+      "truth": "Wild Bèard",
+      "read": "Wild Beard",
+      "why": "accent dropped (production stores three spellings)"
+    }
+  ],
+  "rows": [
+    {
+      "player": "Space Cowboy",
+      "metric": "HQLevel",
+      "value": 23.0
+    },
+    {
+      "player": "Space Cowboy",
+      "metric": "Power",
+      "value": 50000000.0
+    },
+    {
+      "player": "EnemyHelicopter",
+      "metric": "HQLevel",
+      "value": 27.0
+    },
+    {
+      "player": "EnemyHelicopter",
+      "metric": "Power",
+      "value": 99100000.0
+    },
+    {
+      "player": "KBeezCONC",
+      "metric": "HQLevel",
+      "value": 25.0
+    },
+    {
+      "player": "KBeezCONC",
+      "metric": "Power",
+      "value": 96100000.0
+    },
+    {
+      "player": "S0FIA",
+      "metric": "HQLevel",
+      "value": 25.0
+    },
+    {
+      "player": "S0FIA",
+      "metric": "Power",
+      "value": 78200000.0
+    },
+    {
+      "player": "MiniA8",
+      "metric": "HQLevel",
+      "value": 22.0
+    },
+    {
+      "player": "MiniA8",
+      "metric": "Power",
+      "value": 49300000.0
+    },
+    {
+      "player": "Chezstar8OO",
+      "metric": "HQLevel",
+      "value": 24.0
+    },
+    {
+      "player": "Chezstar8OO",
+      "metric": "Power",
+      "value": 52900000.0
+    },
+    {
+      "player": "Wild Beard",
+      "metric": "HQLevel",
+      "value": 24.0
+    },
+    {
+      "player": "Wild Beard",
+      "metric": "Power",
+      "value": 60400000.0
+    }
+  ]
+}

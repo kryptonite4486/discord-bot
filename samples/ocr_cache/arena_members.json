@@ -1,0 +1,51 @@
+{
+  "image": "arena_members.png",
+  "kind": "arena",
+  "source": "live",
+  "model": "Qwen2.5-VL-7B-Instruct-4bit",
+  "recorded_at": "2026-10-12T15:18:57+00:00",
+  "warnings": [],
+  "raw_text": "```json\n[\n    {\"player\":\"Space C0wboy\",\"hq\":24,\"power\":\"8.3M\"},\n    {\"player\":\"Vexx23\",\"hq\":24,\"power\":\"10.4M\"},\n    {\"player\":\"S0FIA\",\"hq\":26,\"power\":\"10.9M\"},\n    {\"player\":\"EnemyHelicopter\",\"hq\":28,\"power\":\"34.8M\"},\n    {\"player\":\"MiniAB\",\"hq\":23,\"power\":\"3.9M\"},\n    {\"player\":\"Ciezee\",\"hq\":25,\"power\":\"8.4M\"},\n    {\"player\":\"KBeezCONC\",\"hq\":27,\"power\":\"26.3M\"},\n    {\"player\":\"Chezstar800\",\"hq\":24,\"power\":\"13.1M\"}\n]\n```",
+  "rows": [
+    {
+      "player": "Space C0wboy",
+      "metric": "ArenaPower",
+      "value": 8300000.0
+    },
+    {
+      "player": "Vexx23",
+      "metric": "ArenaPower",
+      "value": 10400000.0
+    },
+    {
+      "player": "S0FIA",
+      "metric": "ArenaPower",
+      "value": 10900000.0
+    },
+    {
+      "player": "EnemyHelicopter",
+      "metric": "ArenaPower",
+      "value": 34800000.0
+    },
+    {
+      "player": "MiniAB",
+      "metric": "ArenaPower",
+      "value": 3900000.0
+    },
+    {
+      "player": "Ciezee",
+      "metric": "ArenaPower",
+      "value": 8400000.0
+    },
+    {
+      "player": "KBeezCONC",
+      "metric": "ArenaPower",
+      "value": 26300000.0
+    },
+    {
+      "player": "Chezstar800",
+      "metric": "ArenaPower",
+      "value": 13100000.0
+    }
+  ]
+}

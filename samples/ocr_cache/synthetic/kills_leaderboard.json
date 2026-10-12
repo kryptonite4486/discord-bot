@@ -1,0 +1,70 @@
+{
+  "image": "kills_leaderboard.webp",
+  "kind": "kills",
+  "source": "synthetic",
+  "_comment": "Built from the truth file with the misreads below injected; not a model reply.",
+  "synthetic_misreads": [
+    {
+      "truth": "KBeezCONC",
+      "read": "KBeezConc",
+      "why": "capitalisation"
+    },
+    {
+      "truth": "S0FIA",
+      "read": "SOFIA",
+      "why": "look-alike: 0 read as O"
+    },
+    {
+      "truth": "Schmagalicious",
+      "read": "Schmegalicious",
+      "why": "real production misread (a read as e)"
+    },
+    {
+      "truth": "Louis153",
+      "read": "Louis 153",
+      "why": "added space"
+    }
+  ],
+  "rows": [
+    {
+      "player": "EnemyHelicopter",
+      "metric": "Kills",
+      "value": 1078263.0
+    },
+    {
+      "player": "KBeezConc",
+      "metric": "Kills",
+      "value": 1005842.0
+    },
+    {
+      "player": "Schmegalicious",
+      "metric": "Kills",
+      "value": 815445.0
+    },
+    {
+      "player": "2Face",
+      "metric": "Kills",
+      "value": 688506.0
+    },
+    {
+      "player": "SOFIA",
+      "metric": "Kills",
+      "value": 601931.0
+    },
+    {
+      "player": "EscapefromNY",
+      "metric": "Kills",
+      "value": 585082.0
+    },
+    {
+      "player": "Vexx23",
+      "metric": "Kills",
+      "value": 512140.0
+    },
+    {
+      "player": "Louis 153",
+      "metric": "Kills",
+      "value": 443341.0
+    }
+  ]
+}
