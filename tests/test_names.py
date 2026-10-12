@@ -23,6 +23,7 @@ from bot.utils.names import (  # noqa: E402
     SUGGEST_MIN,
     applied_renames,
     lookalike_key,
+    match_key,
     match_names,
     reconcile_names,
     similarity,
@@ -116,6 +117,39 @@ class MatchNamesTests(unittest.TestCase):
         self.assertEqual({r: m.tier for r, m in matches.items()}, {"SOFIA": 3, "kyokilla": 3})
         self.assertEqual(applied_renames(matches), reconcile_names(reads, self.KNOWN))
 
+    def test_tier3_accents_and_letter_symbols(self) -> None:
+        self.assertEqual(match_key("Wild Béard"), match_key("Wild Bèard"))
+        self.assertEqual(match_key("KryØGeN"), match_key("kryogen"))
+        self.assertEqual(match_key("ATH£NA"), match_key("Athena"))
+        self.assertNotEqual(lookalike_key("Pedritö"), lookalike_key("Pedrito"))  # unchanged
+        known = {"Wild Bèard": 7, "KryØGeN": 5, "ATH£NA": 4}
+        matches = _match(["Wild Béard", "KRYOGEN", "ATHENA"], known)
+        self.assertEqual(
+            applied_renames(matches),
+            {"Wild Béard": "Wild Bèard", "KRYOGEN": "KryØGeN", "ATHENA": "ATH£NA"},
+        )
+        self.assertEqual({m.tier for m in matches.values()}, {3})
+
+    def test_tier3_shared_key_is_only_suggested(self) -> None:
+        # Two stored players share a key: the most-used one may be the wrong one.
+        known = {"KBeezCONC": 20, "kbeezconc": 2}
+        m = _match(["KBeezConc"], known)["KBeezConc"]
+        self.assertEqual((m.final, m.kind, m.candidate), ("KBeezConc", "suggest", "KBeezCONC"))
+        accents = {"Pedrito": 9, "Pedritö": 2, "Pedritó": 1}
+        self.assertEqual(_match(["Pedritô"], accents)["Pedritô"].kind, "suggest")
+        # An exact read is still exact.
+        self.assertEqual(_match(["kbeezconc"], known)["kbeezconc"].kind, "exact")
+
+    def test_tier3_shared_key_decided_by_values(self) -> None:
+        known = {"KBeezCONC": 20, "kbeezconc": 2}
+        last = {"KBeezCONC": {"Power": 65e6}, "kbeezconc": {"Power": 9e6}}
+        values = {"KBeezConc": {"Power": 66e6}}
+        m = _match(["KBeezConc"], known, values=values, last_values=last)["KBeezConc"]
+        self.assertEqual((m.final, m.tier), ("KBeezCONC", 3))
+        values = {"KBeezConc": {"Power": 9.2e6}}
+        m = _match(["KBeezConc"], known, values=values, last_values=last)["KBeezConc"]
+        self.assertEqual(m.final, "kbeezconc")
+
     def test_tier4_model_pick_close_to_its_read(self) -> None:
         m = _match(["Thundrstrke"], self.KNOWN, model_matches={"Thundrstrke": "Thunderstrike"})
         self.assertEqual((m["Thundrstrke"].final, m["Thundrstrke"].kind), ("Thunderstrike", "model"))
@@ -161,6 +195,21 @@ class MatchNamesTests(unittest.TestCase):
         )
         self.assertEqual(applied_renames(matches), {})
         self.assertEqual(matches["Vexx"].kind, "new")
+
+    def test_added_or_dropped_number_never_merges(self) -> None:
+        # A new player one digit away from a stored one (an alt, say).
+        m = _match(["zippyfinny"], {"zippyfinny2": 3})["zippyfinny"]
+        self.assertEqual((m.final, m.kind), ("zippyfinny", "suggest"))
+
+    def test_power_far_from_the_candidate_only_suggests(self) -> None:
+        # A one-letter-different new player: GRACEofBUFFALO's Power is 18.2M,
+        # the read's 33.6M. Not impossible growth, but no basis for a merge.
+        last = {"GRACEofBUFFALO": {"Power": 18.2e6}}
+        values = {"TRACEofBUFFALO": {"Power": 33.6e6}}
+        m = _match(["TRACEofBUFFALO"], {"GRACEofBUFFALO": 1}, values=values, last_values=last)
+        self.assertEqual(m["TRACEofBUFFALO"].kind, "suggest")
+        m = _match(["TRACEofBUFFALO"], {"GRACEofBUFFALO": 1})  # no values: a clear lead
+        self.assertEqual(m["TRACEofBUFFALO"].kind, "fuzzy_auto")
 
     def test_short_names_never_fuzzy(self) -> None:
         matches = _match(["Vex", "Vexy", "Abce"], {"Vexx": 4, "Abcd": 4})

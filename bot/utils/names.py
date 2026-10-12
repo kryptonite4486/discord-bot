@@ -130,7 +130,12 @@ CONFUSION_COST = 0.5
 # AUTO_LEAD of a best match that clears SUGGEST_MIN, even with the bonus.
 _RUNNER_UP_FLOOR = SUGGEST_MIN - AUTO_LEAD - CONTINUITY_BONUS
 
-# OCR confusions, written in lookalike_key space (so "cl" is "ci": the key
+# Symbols the game font draws like a letter, folded by match_key: "KryØGeN"
+# is "KryOGeN" and "ATH£NA" is "ATHENA" (the pound sign's loop and bar read
+# as an E's spine and arms).
+_SYMBOL_LETTERS = str.maketrans({"ø": "o", "Ø": "o", "£": "e"})
+
+# OCR confusions, written in match_key space (so "cl" is "ci": the key
 # already folds l to i). Multi-character: the model reads two narrow letters
 # as one wide one, or the reverse. Single: shapes the model swaps.
 _MULTI_CONFUSIONS = (("rn", "m"), ("vv", "w"), ("ci", "d"))
@@ -196,6 +201,17 @@ def _ocr_distance(a: str, b: str) -> float:
     return d[n][m]
 
 
+def match_key(name: str) -> str:
+    """The auto_names matcher's comparison key: lookalike_key with accents
+    dropped and letter-like symbols folded, so ``Pedritö``, ``Pedritó`` and
+    ``Pedrito`` (or ``Wild Béard`` and ``Wild Bèard``) compare equal; the
+    model reads accents unreliably. Kept apart from lookalike_key, whose
+    groups reconcile_names and /admin duplicates already rely on."""
+    decomposed = unicodedata.normalize("NFKD", name.translate(_SYMBOL_LETTERS))
+    stripped = "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
+    return lookalike_key(stripped)
+
+
 def _key_similarity(a: str, b: str) -> float:
     longest = max(len(a), len(b))
     if longest == 0:
@@ -204,8 +220,8 @@ def _key_similarity(a: str, b: str) -> float:
 
 
 def similarity(a: str, b: str) -> float:
-    """OCR-aware similarity of two names, 0 to 1, compared on their look-alike keys."""
-    return _key_similarity(lookalike_key(a), lookalike_key(b))
+    """OCR-aware similarity of two names, 0 to 1, compared on their match keys."""
+    return _key_similarity(match_key(a), match_key(b))
 
 
 def _digits(name: str) -> str:
@@ -213,11 +229,14 @@ def _digits(name: str) -> str:
 
 
 def _numbers_differ(a: str, b: str) -> bool:
-    """Both names carry numbers and they differ (``Louis153``/``Louis154``,
-    ``Player1``/``Player2``). Numbered names are usually different players,
-    so such pairs are only ever suggested, never applied."""
-    da, db = _digits(a), _digits(b)
-    return bool(da and db and da != db)
+    """The names' numbers differ (``Louis153``/``Louis154``, ``Player1``/
+    ``Player2``, ``zippyfinny``/``zippyfinny2``). Numbers often tell players
+    (and alts) apart, so such pairs are only ever suggested, never applied."""
+    return _digits(a) != _digits(b)
+
+
+# Verdicts that rule out applying a match automatically (it is suggested).
+_AGAINST = frozenset({"conflict", "doubt"})
 
 
 def _continuity_verdict(
@@ -225,25 +244,20 @@ def _continuity_verdict(
     last: Mapping[str, float],
     this_week: Mapping[str, float],
 ) -> str | None:
-    """'conflict', 'agree' or None: a read's values against one stored player.
+    """'conflict', 'doubt', 'agree' or None (in that order of precedence):
+    a read's values against one stored player (plausibility.continuity).
 
     A value the stored player already has this week must be the same value
     (a re-upload); a different one means two players on one leaderboard.
     """
-    verdict = None
+    found: set[str | None] = set()
     for metric, value in read_values.items():
         stored = this_week.get(metric)
         if stored is not None:
-            if stored != value:
-                return "conflict"
-            verdict = "agree"
-            continue
-        found = continuity(metric, value, last.get(metric))
-        if found == "conflict":
-            return "conflict"
-        if found == "agree":
-            verdict = "agree"
-    return verdict
+            found.add("agree" if stored == value else "conflict")
+        else:
+            found.add(continuity(metric, value, last.get(metric)))
+    return next((v for v in ("conflict", "doubt", "agree") if v in found), None)
 
 
 @dataclass(frozen=True)
@@ -272,7 +286,10 @@ def match_names(
     """
     Resolve every distinct read name of one batch against one channel's players.
 
-    ``known`` maps stored names to row counts. ``aliases`` maps a misread's
+    ``known`` maps stored names to row counts. Tier 3 compares match_key
+    (case, look-alikes, accents, symbols); when several stored names share
+    a read's key, only agreeing stored values can pick one, otherwise the
+    read is suggested. ``aliases`` maps a misread's
     lookalike_key to the stored name it means, or to None for "not an alias"
     (which blocks tiers 4-6 for that read). ``model_matches`` maps a read to
     the roster member the vision model picked for it (plan Part 1). For
@@ -292,13 +309,11 @@ def match_names(
     last_values = last_values or {}
     week_values = week_values or {}
 
-    by_case: dict[str, list[str]] = defaultdict(list)
     by_key: dict[str, list[str]] = defaultdict(list)
     keys: dict[str, str] = {}
     for name in known:
-        key = lookalike_key(name)
+        key = match_key(name)
         keys[name] = key
-        by_case[name.casefold()].append(name)
         by_key[key].append(name)
 
     unique = list(dict.fromkeys(r for r in reads if r))
@@ -319,26 +334,43 @@ def match_names(
         )
 
     def propose(read: str) -> _Proposal:
-        key = lookalike_key(read)
-        # Tier 2: a correction someone made before.
-        alias = aliases.get(key)
+        key = match_key(read)
+        # Tier 2: a correction someone made before. Aliases are keyed by
+        # lookalike_key; the accent-free key also catches accent misreads.
+        alias_key = next((k for k in (lookalike_key(read), key) if k in aliases), None)
+        alias = aliases[alias_key] if alias_key is not None else None
         if alias is not None and alias != read:
             return _Proposal(alias, 2, 1.0, None, "alias", True)
-        # Tier 3: what reconcile_names matches (case, look-alikes, symbols).
-        same = by_case.get(read.casefold())
-        if not same and len(by_key.get(key, ())) == 1:
-            same = by_key[key]
+        # Tier 3: the same name but for case, look-alikes, accents, symbols.
+        same = by_key.get(key, [])
+        if len(same) == 1:
+            return _Proposal(same[0], 3, 1.0, None, "lookalike", True)
         if same:
-            target = max(same, key=lambda n: (known[n], n))
-            return _Proposal(target, 3, 1.0, None, "lookalike", True)
-        if key in aliases:  # a negative alias: "this read is nobody stored"
+            # Several stored players share the key (``kbeezconc`` and
+            # ``KBeezCONC`` may be two people). The most-used spelling could
+            # be the wrong player, so only stored values may pick one;
+            # otherwise a person decides.
+            verdicts = {name: verdict(read, name) for name in same}
+            agreeing = [n for n, v in verdicts.items() if v == "agree"]
+            if len(agreeing) == 1 and not _numbers_differ(read, agreeing[0]):
+                return _Proposal(agreeing[0], 3, 1.0, None, "lookalike", True)
+            ranked = sorted(
+                (n for n, v in verdicts.items() if v != "conflict"),
+                key=lambda n: (n.casefold() == read.casefold(), known[n], n),
+                reverse=True,
+            )
+            if not ranked:
+                return _Proposal(None, 7, 0.0, None, "new", False)
+            runner_up = ranked[1] if len(ranked) > 1 else None
+            return _Proposal(ranked[0], 6, 1.0, runner_up, "suggest", False)
+        if alias_key is not None:  # a negative alias: "this read is nobody stored"
             return _Proposal(None, 7, 0.0, None, "new", False)
         # Tier 4: the model's pick, if it is close to what the model read.
         picked = model_matches.get(read)
         if picked and picked in known and picked != read:
             score = similarity(read, picked)
             if keys[picked] == key or score >= MODEL_MIN:
-                safe = verdict(read, picked) != "conflict" and not _numbers_differ(read, picked)
+                safe = verdict(read, picked) not in _AGAINST and not _numbers_differ(read, picked)
                 if safe:
                     return _Proposal(picked, 4, score, None, "model", True)
                 return _Proposal(picked, 6, score, None, "suggest", False)
@@ -366,7 +398,7 @@ def match_names(
         score, _, best, found = scored[0]
         runner_up = scored[1] if len(scored) > 1 else None
         lead = score - (runner_up[0] if runner_up else 0.0)
-        safe = found != "conflict" and not _numbers_differ(read, best)
+        safe = found not in _AGAINST and not _numbers_differ(read, best)
         auto = safe and score >= AUTO_MIN and lead >= AUTO_LEAD
         if not auto and safe and found == "agree" and best in absent:
             # The absence pool: the only candidate in range, missing from the
