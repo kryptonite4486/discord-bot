@@ -16,7 +16,7 @@ from bot.utils.backup import (
     prune_older_than,
     sync_offsite,
 )
-from bot.utils.names import group_variants
+from bot.utils.names import group_variants, lookalike_key
 from bot.utils.parsing import chunk_message
 from bot.utils.tiers import FeatureLocked, requires_feature
 from bot.utils.guild import (
@@ -265,6 +265,10 @@ class Admin(commands.Cog):
             )
             return
 
+        # Remember the fix so the same misread matches next time (tier 2 of
+        # name matching), in each channel the rename covered.
+        channels = sorted({r["ChannelId"] for r in summary if r["PlayerName"] == old_name} - {""})
+        remembered = await self._remember_rename(guild_id, channels, old_name, new_name)
         log.info(
             "rename-player %r -> %r scope=%s by %s: %s",
             old_name,
@@ -278,11 +282,36 @@ class Admin(commands.Cog):
             details.append(f"dropped {result['dropped']} conflicting `{old_name}` value(s)")
         if result["replaced"]:
             details.append(f"replaced {result['replaced']} `{new_name}` value(s)")
+        memo = (
+            f"Later uploads that read `{old_name}` will be saved as `{new_name}`.\n"
+            if remembered
+            else ""
+        )
         await interaction.followup.send(
             f"Renamed `{old_name}` → `{new_name}` in {where}: {', '.join(details)}.\n"
-            f"{backup_note}",
+            f"{memo}{backup_note}",
             ephemeral=True,
         )
+
+    async def _remember_rename(
+        self, guild_id: str, channel_ids: list[str], old_name: str, new_name: str
+    ) -> bool:
+        """Record ``old_name``'s look-alike key as an alias of ``new_name`` and
+        repoint aliases that named ``old_name``, per channel. The rename has
+        already happened, so a failure here is logged, not reported."""
+        key = lookalike_key(old_name)
+        if not key or not channel_ids:
+            return False
+        try:
+            for channel_id in channel_ids:
+                await self.bot.db.repoint_aliases(guild_id, channel_id, old_name, new_name)
+                await self.bot.db.record_alias(
+                    guild_id, channel_id, key, new_name, source="admin_rename"
+                )
+        except Exception:
+            log.exception("Recording the alias for rename %r -> %r failed", old_name, new_name)
+            return False
+        return True
 
     @rename_player.autocomplete("old_name")
     async def _old_name_autocomplete(

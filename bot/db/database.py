@@ -197,6 +197,21 @@ CREATE TABLE IF NOT EXISTS TriviaSettings (
     AllowGlobal INTEGER NOT NULL DEFAULT 1
 );
 
+-- Learned player-name corrections, per channel (docs/name-matching-plan.md
+-- Part 3). AliasKey is the lookalike_key (bot/utils/names.py) of a misread
+-- or old name; PlayerName is the stored name it means, or NULL for "this is
+-- not an alias" (it blocks fuzzy matching for that read). Source: one of
+-- ALIAS_SOURCES. Deleted with the channel's or server's metrics.
+CREATE TABLE IF NOT EXISTS PlayerAlias (
+    GuildId    TEXT NOT NULL,
+    ChannelId  TEXT NOT NULL,
+    AliasKey   TEXT NOT NULL,
+    PlayerName TEXT,
+    Source     TEXT NOT NULL,
+    CreatedAt  TEXT NOT NULL,
+    PRIMARY KEY (GuildId, ChannelId, AliasKey)
+);
+
 -- Per-server options set with /setup. No row = defaults. TriviaChannelId:
 -- the only channel trivia runs in (and where cross-server invitations go);
 -- NULL = trivia anywhere. ReportChannelId: where the bot posts to the server
@@ -216,6 +231,10 @@ CREATE TABLE IF NOT EXISTS GuildSettings (
 LEGACY_GUILD_FALLBACK = "legacy"
 # Timestamp format of entitlement and gift-code columns (UTC).
 _TS = "%Y-%m-%d %H:%M:%S"
+
+# PlayerAlias.Source: an /admin rename-player, an answered ingest suggestion
+# (same player / new player), or a confirmed in-game rename.
+ALIAS_SOURCES = ("admin_rename", "suggestion_accept", "suggestion_reject", "rename")
 
 # GuildSettings columns added after the table first shipped (TEXT, NULL = unset).
 GUILD_SETTINGS_ADDED_COLUMNS = ("ReportChannelId", "DefaultWeek")
@@ -679,6 +698,66 @@ class Database:
             {k: v for k, v in result.items() if k != "conflicts"},
         )
         return result
+
+    async def player_aliases(self, guild_id: str, channel_id: str) -> dict[str, str | None]:
+        """{alias key: stored name, or None for a negative alias} for one channel."""
+        async with self.conn.execute(
+            "SELECT AliasKey, PlayerName FROM PlayerAlias WHERE GuildId = ? AND ChannelId = ?",
+            (guild_id, str(channel_id)),
+        ) as cursor:
+            return {row["AliasKey"]: row["PlayerName"] async for row in cursor}
+
+    async def record_alias(
+        self,
+        guild_id: str,
+        channel_id: str,
+        alias_key: str,
+        player_name: str | None,
+        *,
+        source: str,
+    ) -> None:
+        """Remember that ``alias_key`` means ``player_name`` in one channel
+        (None: it is nobody stored). Replaces an earlier answer for the key."""
+        if source not in ALIAS_SOURCES:
+            raise ValueError(f"Invalid alias source: {source}")
+        if not alias_key:
+            raise ValueError("AliasKey cannot be empty")
+        async with self._write_lock:
+            await self.conn.execute(
+                """
+                INSERT INTO PlayerAlias
+                    (GuildId, ChannelId, AliasKey, PlayerName, Source, CreatedAt)
+                VALUES (?, ?, ?, ?, ?, datetime('now'))
+                ON CONFLICT(GuildId, ChannelId, AliasKey) DO UPDATE SET
+                    PlayerName = excluded.PlayerName,
+                    Source = excluded.Source,
+                    CreatedAt = excluded.CreatedAt
+                """,
+                (guild_id, str(channel_id), alias_key, player_name, source),
+            )
+            await self.conn.commit()
+
+    async def repoint_aliases(
+        self,
+        guild_id: str,
+        channel_id: str | None,
+        old_name: str,
+        new_name: str,
+    ) -> int:
+        """Point aliases for ``old_name`` at ``new_name`` after a rename (one
+        channel, or every channel when ``channel_id`` is None), so no alias is
+        left naming a player without rows. Returns aliases changed."""
+        extra_sql, extra_params = self._channel_scope_sql(channel_id=channel_id)
+        async with self._write_lock:
+            cursor = await self.conn.execute(
+                f"""
+                UPDATE PlayerAlias SET PlayerName = ?
+                WHERE GuildId = ? AND PlayerName = ?{extra_sql}
+                """,
+                (new_name, guild_id, old_name, *extra_params),
+            )
+            await self.conn.commit()
+        return cursor.rowcount
 
     async def vacuum_into(self, path: Path) -> None:
         """Write a consistent, compacted copy of the database to ``path``."""
@@ -1350,17 +1429,19 @@ class Database:
         """Delete a server's metrics (one channel, or all of them); return rows removed.
 
         Usage counters are kept: they hold only counts per day, no player data.
-        Deleting the whole server also drops its FreeOcrLink rows.
+        The same channel(s)' learned name aliases go too. Deleting the whole
+        server also drops its FreeOcrLink rows.
         """
         if not guild_id:
             raise ValueError("GuildId cannot be empty")
-        sql = "DELETE FROM WeeklyMetrics WHERE GuildId = ?"
+        where = "WHERE GuildId = ?"
         params: tuple[str, ...] = (guild_id,)
         if channel_id is not None:
-            sql += " AND ChannelId = ?"
+            where += " AND ChannelId = ?"
             params = (guild_id, channel_id)
         async with self._write_lock:
-            cursor = await self.conn.execute(sql, params)
+            cursor = await self.conn.execute(f"DELETE FROM WeeklyMetrics {where}", params)
+            await self.conn.execute(f"DELETE FROM PlayerAlias {where}", params)
             if channel_id is None:
                 await self.conn.execute(
                     "DELETE FROM FreeOcrLink WHERE GuildId = ?", (guild_id,)
@@ -1373,6 +1454,7 @@ class Database:
             """
             SELECT GuildId FROM WeeklyMetrics UNION SELECT GuildId FROM TriviaScore
             UNION SELECT GuildId FROM TriviaSettings UNION SELECT GuildId FROM GuildSettings
+            UNION SELECT GuildId FROM PlayerAlias
             """
         ) as cursor:
             return {str(r["GuildId"]) for r in await cursor.fetchall()}
@@ -1434,7 +1516,7 @@ class Database:
         return bool(row["active"]), row["ended"]
 
     async def purge_guild(self, guild_id: str) -> int:
-        """Delete a server's metrics and trivia data and clear its schedule.
+        """Delete a server's metrics, name aliases and trivia data and clear its schedule.
 
         Entitlements, their audit trail and TrialClaim are kept: they say
         what the server was entitled to, and stop a re-added server from
@@ -1444,7 +1526,13 @@ class Database:
             cursor = await self.conn.execute(
                 "DELETE FROM WeeklyMetrics WHERE GuildId = ?", (guild_id,)
             )
-            for table in ("TriviaScore", "TriviaSettings", "GuildSettings", "FreeOcrLink"):
+            for table in (
+                "TriviaScore",
+                "TriviaSettings",
+                "GuildSettings",
+                "FreeOcrLink",
+                "PlayerAlias",
+            ):
                 await self.conn.execute(
                     f"DELETE FROM {table} WHERE GuildId = ?", (guild_id,)
                 )

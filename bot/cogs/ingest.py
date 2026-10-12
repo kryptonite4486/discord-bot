@@ -1205,8 +1205,8 @@ class Ingest(commands.Cog):
         return allowed
 
     async def _name_aliases(self, guild_id: str, channel_id: str) -> dict[str, str | None]:
-        """Learned aliases for this channel (none yet: see PlayerAlias)."""
-        return {}
+        """This channel's learned aliases (PlayerAlias), for tier 2."""
+        return await self.bot.db.player_aliases(guild_id, channel_id)
 
     async def _resolve_names(
         self,
