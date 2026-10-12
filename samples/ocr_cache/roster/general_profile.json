@@ -1,0 +1,26 @@
+{
+  "image": "general_profile.png",
+  "kind": "general",
+  "source": "live",
+  "model": "Qwen2.5-VL-7B-Instruct-4bit",
+  "recorded_at": "2026-10-12T15:38:40+00:00",
+  "prompt_roster": "samples/roster.json players (89 names)",
+  "warnings": [],
+  "raw_text": "```json\n[{\"read\":\"PrincessPea\",\"player\":\"PrincessPea\",\"hq\":24,\"power\":\"65.4M\"}]\n```",
+  "rows": [
+    {
+      "player": "PrincessPea",
+      "metric": "HQLevel",
+      "value": 24.0,
+      "read_name": "PrincessPea",
+      "model_match": "PrincessPea"
+    },
+    {
+      "player": "PrincessPea",
+      "metric": "Power",
+      "value": 65400000.0,
+      "read_name": "PrincessPea",
+      "model_match": "PrincessPea"
+    }
+  ]
+}

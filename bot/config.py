@@ -115,6 +115,9 @@ class Settings:
     # Show Discord's subscribe buttons in /premium and upgrade messages. Leave
     # off until the SKUs are published (bot/utils/skus.json).
     billing_enabled: bool = False
+    # Send the channel's known players in the OCR prompt (name-matching plan,
+    # Part 1), for servers with auto_names. Off until the eval says it helps.
+    ocr_roster_hints: bool = False
     # None: the question bank bundled with the bot.
     trivia_questions_path: Path | None = None
     # Dead-man's-switch URL (healthchecks.io, Better Stack) pinged while healthy.
@@ -178,6 +181,7 @@ class Settings:
             free_servers_per_owner=_int_or("FREE_SERVERS_PER_OWNER", 3),
             auto_trial=_env_bool("AUTO_TRIAL", True),
             billing_enabled=_env_bool("BILLING_ENABLED", False),
+            ocr_roster_hints=_env_bool("OCR_ROSTER_HINTS", False),
             trivia_questions_path=(
                 Path(os.environ["TRIVIA_QUESTIONS_PATH"])
                 if os.getenv("TRIVIA_QUESTIONS_PATH", "").strip()

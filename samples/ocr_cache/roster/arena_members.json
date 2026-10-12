@@ -1,0 +1,68 @@
+{
+  "image": "arena_members.png",
+  "kind": "arena",
+  "source": "live",
+  "model": "Qwen2.5-VL-7B-Instruct-4bit",
+  "recorded_at": "2026-10-12T15:38:35+00:00",
+  "prompt_roster": "samples/roster.json players (89 names)",
+  "warnings": [],
+  "raw_text": "```json\n[\n    {\"read\":\"Space C0wboy\",\"player\":\"Space C0wboy\",\"hq\":24,\"power\":\"8.3M\"},\n    {\"read\":\"Vexx23\",\"player\":\"Vexx23\",\"hq\":24,\"power\":\"10.4M\"},\n    {\"read\":\"S0FIA\",\"player\":\"S0FIA\",\"hq\":26,\"power\":\"10.9M\"},\n    {\"read\":\"EnemyHelicopter\",\"player\":\"EnemyHelicopter\",\"hq\":28,\"power\":\"34.8M\"},\n    {\"read\":\"MiniAB\",\"player\":\"MiniAB\",\"hq\":23,\"power\":\"3.9M\"},\n    {\"read\":\"Ciezee\",\"player\":\"Ciezee\",\"hq\":25,\"power\":\"8.4M\"},\n    {\"read\":\"KBeezCONC\",\"player\":\"KBeezCONC\",\"hq\":27,\"power\":\"26.3M\"},\n    {\"read\":\"Chezstar800\",\"player\":\"Chezstar800\",\"hq\":24,\"power\":\"13.1M\"}\n]\n```",
+  "rows": [
+    {
+      "player": "Space C0wboy",
+      "metric": "ArenaPower",
+      "value": 8300000.0,
+      "read_name": "Space C0wboy",
+      "model_match": "Space C0wboy"
+    },
+    {
+      "player": "Vexx23",
+      "metric": "ArenaPower",
+      "value": 10400000.0,
+      "read_name": "Vexx23",
+      "model_match": "Vexx23"
+    },
+    {
+      "player": "S0FIA",
+      "metric": "ArenaPower",
+      "value": 10900000.0,
+      "read_name": "S0FIA",
+      "model_match": "S0FIA"
+    },
+    {
+      "player": "EnemyHelicopter",
+      "metric": "ArenaPower",
+      "value": 34800000.0,
+      "read_name": "EnemyHelicopter",
+      "model_match": "EnemyHelicopter"
+    },
+    {
+      "player": "MiniAB",
+      "metric": "ArenaPower",
+      "value": 3900000.0,
+      "read_name": "MiniAB",
+      "model_match": "MiniAB"
+    },
+    {
+      "player": "Ciezee",
+      "metric": "ArenaPower",
+      "value": 8400000.0,
+      "read_name": "Ciezee",
+      "model_match": null
+    },
+    {
+      "player": "KBeezCONC",
+      "metric": "ArenaPower",
+      "value": 26300000.0,
+      "read_name": "KBeezCONC",
+      "model_match": "KBeezCONC"
+    },
+    {
+      "player": "Chezstar800",
+      "metric": "ArenaPower",
+      "value": 13100000.0,
+      "read_name": "Chezstar800",
+      "model_match": "Chezstar800"
+    }
+  ]
+}

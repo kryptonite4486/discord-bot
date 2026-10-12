@@ -88,6 +88,25 @@ the closest roster entry. With the raw read we can check the model's choice
 - Gate it behind `OCR_ROSTER_HINTS` (default off) until the evaluation in
   Part 6 shows it helps on our model.
 
+### Built (step 7)
+- `Database.roster_for_prompt` picks the names. "From a member-card upload"
+  means the latest week with `HQLevel` rows (only `general` stores HQLevel).
+- `ExtractedMetric.player_name` is always the read. `model_match` is the
+  model's pick, kept only if it is in the roster. When a reply omits `read`,
+  its `player` becomes the name with `read_name`/`model_match` None, so tier 4
+  never sees an unverifiable claim.
+- Ingest fetches the roster once per request, only with the flag on and
+  `auto_names`. `scripts/eval_names.py --roster-hints` and
+  `scripts/benchmark_ocr.py --roster` measure it.
+- First measurement (Qwen2.5-VL-7B-4bit, 6 samples, 89-name roster): no
+  accuracy change (100% → 100% with the scored matcher; the samples read
+  cleanly either way), 0 false merges either way, 4/4 new players kept, every
+  model pick on a new player was null. Latency rose by about a third (1.52 s →
+  2.01 s mean per image; 2.21 s with 150 names). With true names removed from
+  the roster so that only decoys remained, the model's pick was wrong 10 of 21
+  times, but tier 4 rejected every bad pick. So the flag stays off until real
+  misreads show a gain.
+
 ## Part 2: deterministic post-processing (the authority)
 
 Replace `reconcile_names` with a scored matcher in `bot/utils/names.py`. For

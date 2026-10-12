@@ -268,7 +268,7 @@ class QuotaBatchTests(_DbCase):
         cog = self._cog(tiers)
         processed = []
 
-        async def fake_ocr(image, kind):
+        async def fake_ocr(image, kind, roster=None):
             processed.append(image.filename)
             return OCRResult(kind=kind, metrics=[], raw_text="", warnings=[])
 

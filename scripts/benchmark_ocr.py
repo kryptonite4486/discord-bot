@@ -15,11 +15,18 @@ It never opens the bot's database; feed the mean to
 With ``--concurrency`` above 1, requests overlap like OCR_MAX_CONCURRENCY
 slots would. Seconds per image is then slot time, and the throughput line
 shows whether the extra slot really adds capacity on this machine.
+
+``--roster`` sends a roster in the prompt, as OCR_ROSTER_HINTS does, to
+measure its prefill cost. It takes a JSON file: a list of names, or an object
+with a ``players`` mapping or list (``samples/roster.json``).
+
+    .venv/bin/python scripts/benchmark_ocr.py --runs 3 --roster samples/roster.json
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import statistics
 import sys
@@ -57,6 +64,14 @@ def local_base_url(configured: str) -> str:
     return configured
 
 
+def load_roster(path: Path) -> list[str]:
+    """Names from a JSON list, or from an object's ``players`` (list or mapping)."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(data, dict):
+        data = data["players"]
+    return sorted(str(name) for name in data)
+
+
 def percentile(values: list[float], pct: float) -> float:
     """Nearest-rank percentile (pct in 0..100) of a non-empty list."""
     ordered = sorted(values)
@@ -85,6 +100,9 @@ def main(argv: list[str] | None = None) -> int:
         "--warmup", type=int, default=1, help="untimed requests first, to load the model (default 1)"
     )
     parser.add_argument("--base-url", help="override OCR_VISION_BASE_URL")
+    parser.add_argument(
+        "--roster", type=Path, help="JSON roster to send in the prompt (OCR_ROSTER_HINTS)"
+    )
     args = parser.parse_args(argv)
     if args.runs < 1 or args.concurrency < 1 or args.warmup < 0:
         parser.error("--runs and --concurrency must be at least 1, --warmup at least 0")
@@ -100,7 +118,9 @@ def main(argv: list[str] | None = None) -> int:
     if not samples:
         print("No sample images found.", file=sys.stderr)
         return 1
+    roster = load_roster(args.roster) if args.roster else None
     print(f"OCR server {ocr.base_url}, model {ocr.model}")
+    print(f"Roster in the prompt: {len(roster)} names" if roster else "No roster in the prompt")
     print(
         f"{len(samples)} image(s) x {args.runs} run(s), concurrency {args.concurrency}, "
         f"{args.warmup} warm-up request(s)\n"
@@ -110,7 +130,9 @@ def main(argv: list[str] | None = None) -> int:
         path, kind = job
         start = time.perf_counter()
         try:
-            result = extract_metrics_from_image(path, kind=kind, ocr=ocr)  # type: ignore[arg-type]
+            result = extract_metrics_from_image(
+                path, kind=kind, ocr=ocr, roster=roster  # type: ignore[arg-type]
+            )
             error = None if result.metrics else "no players found"
         except Exception as exc:  # noqa: BLE001  (report every failure, keep going)
             error = f"{type(exc).__name__}: {exc}"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
@@ -16,6 +16,11 @@ log = logging.getLogger(__name__)
 
 # Empty string = unassigned channel (Phase 1 pre-migration).
 UNASSIGNED_CHANNEL_ID = ""
+
+# Roster sent in the OCR prompt (roster_for_prompt; name-matching plan, Part 1).
+ROSTER_PROMPT_WEEKS = 8
+ROSTER_PROMPT_CAP = 150
+ROSTER_CARD_DAYS = 14
 
 # UsageLedger measures. ocr_images counts every image sent to the vision
 # model (failed ones too: they still cost GPU time).
@@ -569,6 +574,64 @@ class Database:
             (guild_id, str(channel_id)),
         ) as cursor:
             return {row["PlayerName"]: row["n"] async for row in cursor}
+
+    async def roster_for_prompt(
+        self,
+        guild_id: str,
+        channel_id: str,
+        *,
+        as_of: date | None = None,
+        weeks: int = ROSTER_PROMPT_WEEKS,
+        cap: int = ROSTER_PROMPT_CAP,
+        card_days: int = ROSTER_CARD_DAYS,
+    ) -> list[str]:
+        """
+        The known players of one guild+channel to put in the OCR prompt,
+        sorted alphabetically (so the prompt is stable). Empty on cold start.
+
+        Every name from the latest member-card upload in the last
+        ``card_days`` is always in: member cards list the whole alliance.
+        HQLevel is only stored from member cards (``general``), so the latest
+        week with HQLevel rows is that upload. The rest are names with rows in
+        the last ``weeks`` weeks, most recently seen first, up to ``cap``
+        names in total (an alliance holds 100, which leaves room for recent
+        leavers). Weeks are compared by WeekStart, relative to ``as_of``
+        (today, UTC, by default).
+        """
+        as_of = as_of or datetime.now(timezone.utc).date()
+        channel_id = str(channel_id)
+        since = (as_of - timedelta(weeks=weeks)).isoformat()
+        card_since = (as_of - timedelta(days=card_days)).isoformat()
+        names: dict[str, None] = {}
+        async with self.conn.execute(
+            """
+            SELECT DISTINCT PlayerName FROM WeeklyMetrics
+            WHERE GuildId = ? AND ChannelId = ? AND MetricType = 'HQLevel'
+              AND WeekStart = (
+                  SELECT max(WeekStart) FROM WeeklyMetrics
+                  WHERE GuildId = ? AND ChannelId = ? AND MetricType = 'HQLevel'
+                    AND WeekStart >= ?
+              )
+            """,
+            (guild_id, channel_id, guild_id, channel_id, card_since),
+        ) as cursor:
+            async for row in cursor:
+                names[row["PlayerName"]] = None
+        async with self.conn.execute(
+            """
+            SELECT PlayerName, max(WeekStart) AS LastWeek, count(*) AS n
+            FROM WeeklyMetrics
+            WHERE GuildId = ? AND ChannelId = ? AND WeekStart >= ?
+            GROUP BY PlayerName
+            ORDER BY LastWeek DESC, n DESC, PlayerName
+            """,
+            (guild_id, channel_id, since),
+        ) as cursor:
+            async for row in cursor:
+                if len(names) >= cap:
+                    break
+                names.setdefault(row["PlayerName"], None)
+        return sorted(names, key=lambda n: (n.casefold(), n))
 
     async def player_name_summary(
         self, guild_id: str, *, channel_id: str | None = None

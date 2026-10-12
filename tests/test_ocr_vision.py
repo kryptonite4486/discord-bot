@@ -124,6 +124,7 @@ class VisionRoutingTests(unittest.TestCase):
             api_key="",
             timeout=30.0,
             source_name=None,
+            roster=None,
         )
 
     def test_unknown_kind_rejected(self) -> None:
