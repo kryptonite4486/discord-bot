@@ -1073,6 +1073,9 @@ class Ingest(commands.Cog):
         tiers = getattr(self.bot, "tiers", None)
         priority = await tiers.queue_priority(guild_id) if tiers is not None else 0
 
+        # Fetched once for the whole batch: every image gets the same roster.
+        roster = await self._prompt_roster(guild_id, channel_id)
+
         # 1. OCR, holding a queue slot only for the vision model's work.
         read: list[tuple[int, ImageSource, OCRResult | Exception]] = []
         queued_at = time.monotonic()
@@ -1086,7 +1089,7 @@ class Ingest(commands.Cog):
                     if progress is not None:
                         await progress(index, len(images), image.filename)
                     try:
-                        result = await self._ocr_attachment(image, kind)
+                        result = await self._ocr_attachment(image, kind, roster=roster)
                     except Exception as exc:
                         if isinstance(exc, VisionOCRError):
                             log.error("OCR failed for %s: %s", image.filename, exc)
@@ -1371,8 +1374,30 @@ class Ingest(commands.Cog):
         if len(chunks) > 8:
             await send(f"_…truncated {len(chunks) - 8} more chunk(s)._")
 
-    async def _ocr_attachment(self, source: ImageSource, kind: str) -> OCRResult:
-        """Read one screenshot with the vision model (nothing is saved)."""
+    async def _prompt_roster(self, guild_id: str, channel_id: str) -> list[str] | None:
+        """
+        The channel's known players for the OCR prompt (name-matching plan,
+        Part 1), or None for the plain prompt. Only with OCR_ROSTER_HINTS on
+        and for servers with auto_names: the roster prompt is premium.
+        """
+        if not getattr(self.bot.settings, "ocr_roster_hints", False):
+            return None
+        try:
+            if not await self._auto_names(guild_id):
+                return None
+            roster = await self.bot.db.roster_for_prompt(guild_id, channel_id)
+        except Exception:
+            # The plain prompt loses nothing but the hint.
+            log.exception("Roster for the OCR prompt failed (guild=%s)", guild_id)
+            return None
+        return roster or None
+
+    async def _ocr_attachment(
+        self, source: ImageSource, kind: str, *, roster: Sequence[str] | None = None
+    ) -> OCRResult:
+        """Read one screenshot with the vision model (nothing is saved).
+
+        ``roster`` comes from _prompt_roster, fetched once per batch."""
         with tempfile.NamedTemporaryFile(suffix=source.suffix, delete=False) as tmp:
             tmp_path = Path(tmp.name)
         try:
@@ -1383,6 +1408,7 @@ class Ingest(commands.Cog):
                 kind=kind,  # type: ignore[arg-type]
                 ocr=self._ocr,
                 source_name=source.filename,
+                roster=roster,
             )
         finally:
             tmp_path.unlink(missing_ok=True)

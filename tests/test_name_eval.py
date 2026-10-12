@@ -13,7 +13,7 @@ import io
 import json
 import sys
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -102,11 +102,42 @@ class BaselineEvalTests(unittest.TestCase):
         self.assertIn("False-merge rate:   0.0%", out.getvalue())
         self.assertIn("expected to improve", out.getvalue())
 
-    def test_roster_hints_not_implemented(self) -> None:
-        err = io.StringIO()
-        with redirect_stderr(err):
-            self.assertEqual(eval_names.main(["--roster-hints"]), 2)
-        self.assertIn("plan step 7", err.getvalue())
+    def test_roster_hints_cache_offline(self) -> None:
+        # Replies recorded with the roster in the prompt; scored by default.
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = eval_names.main(["--roster-hints"])
+        self.assertEqual(code, 0)
+        text = out.getvalue()
+        self.assertIn("Matcher: scored", text)
+        self.assertIn("roster hints: on", text)
+        self.assertIn("False-merge rate:   0.0%", text)
+        self.assertIn("Model claims:", text)
+
+    def test_roster_hints_claims_reach_the_matcher(self) -> None:
+        reports = eval_names.evaluate_cache("scored", eval_names.ROSTER_CACHE_DIR)
+        s = eval_names.summarize(reports)
+        self.assertEqual(s.false_merges, 0)
+        self.assertEqual(s.new_recall, 1.0)
+        self.assertGreater(s.claims, 0)
+        # The claim on a new player's row would be a forced match.
+        self.assertEqual(s.new_forced, 0)
+
+    def test_claim_scoring(self) -> None:
+        sample = eval_names.Sample(
+            "s", Path("s.png"), "power",
+            [eval_names.TruthRow("Alice", {"Power": 1.0}), eval_names.TruthRow("Newbie", {"Power": 2.0})],
+        )
+        roster = eval_names.Roster({"Alice": 3, "Bob": 3}, ["Newbie"], {}, {})
+        reads = [
+            eval_names.ReadRow("Alice", "Power", 1.0, "Alice"),
+            eval_names.ReadRow("Newbie", "Power", 2.0, "Bob"),
+        ]
+        report = eval_names.evaluate_sample(sample, reads, roster, eval_names.resolve_matcher("scored"))
+        s = eval_names.summarize([report])
+        self.assertEqual((s.claims, s.claims_right, s.claims_wrong, s.new_forced), (2, 1, 1, 1))
+        self.assertEqual(report.offscreen_claims, [("Newbie", "Bob")])
+        self.assertEqual(s.false_merges, 0)  # tier 4 rejected the far-off claim
 
 
 class MatcherHookTests(unittest.TestCase):

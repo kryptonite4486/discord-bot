@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
@@ -17,9 +18,15 @@ DatasetKind = Literal["versus", "tech", "general", "power", "arena", "kills"]
 
 @dataclass
 class ExtractedMetric:
+    # The name as read on screen; name matching maps it to a stored player.
     player_name: str
     metric_type: str
     value: float
+    # Roster prompt only (OCR_ROSTER_HINTS): the model's raw read, None when
+    # the reply had no separate read (player_name then holds the model's
+    # pick), and the known member the model says this row is, if any.
+    read_name: str | None = None
+    model_match: str | None = None
 
 
 @dataclass
@@ -52,9 +59,7 @@ def relabel_member_cards(
         return metrics
     power_metric = MEMBER_CARD_DATASETS[kind]
     return [
-        ExtractedMetric(m.player_name, power_metric, m.value)
-        for m in metrics
-        if m.metric_type == "Power"
+        replace(m, metric_type=power_metric) for m in metrics if m.metric_type == "Power"
     ]
 
 
@@ -64,6 +69,7 @@ def extract_metrics_from_image(
     kind: DatasetKind,
     ocr: VisionOCR,
     source_name: str | None = None,
+    roster: Sequence[str] | None = None,
 ) -> OCRResult:
     """
     Run vision OCR and parse into WeeklyMetrics-ready rows.
@@ -78,6 +84,9 @@ def extract_metrics_from_image(
 
     Screens of the same layout are indistinguishable (general vs arena, power
     vs kills), so the caller must always say which one a screenshot is.
+
+    ``roster``: the channel's known players to put in the prompt
+    (OCR_ROSTER_HINTS); None or empty sends the plain prompt.
     """
     if kind not in LEADERBOARD_DATASETS and kind not in MEMBER_CARD_DATASETS:
         raise ValueError(f"Unknown dataset kind: {kind!r}")
@@ -96,6 +105,7 @@ def extract_metrics_from_image(
             api_key=ocr.api_key,
             timeout=ocr.timeout,
             source_name=source_name,
+            roster=roster,
         )
     except VisionReplyError:
         # The server answered; the reply was unreadable. That's the image or

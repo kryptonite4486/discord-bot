@@ -146,7 +146,7 @@ def _fake_pipeline(cog: Ingest, fake_process):
     result. No names are read, so name matching never touches the database."""
     outcomes: dict[int, tuple] = {}
 
-    async def ocr(image, kind):
+    async def ocr(image, kind, roster=None):
         outcomes[id(image)] = await fake_process(image, kind, "w", "g", "c")
         return OCRResult(kind=kind, metrics=[], raw_text="", warnings=[])
 

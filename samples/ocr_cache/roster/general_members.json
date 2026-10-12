@@ -1,0 +1,110 @@
+{
+  "image": "general_members.png",
+  "kind": "general",
+  "source": "live",
+  "model": "Qwen2.5-VL-7B-Instruct-4bit",
+  "recorded_at": "2026-10-12T15:38:38+00:00",
+  "prompt_roster": "samples/roster.json players (89 names)",
+  "warnings": [],
+  "raw_text": "```json\n[\n    {\"read\":\"Space C0wboy\",\"player\":\"Space C0wboy\",\"hq\":23,\"power\":\"50.0M\"},\n    {\"read\":\"EnemyHelicopter\",\"player\":\"EnemyHelicopter\",\"hq\":27,\"power\":\"99.1M\"},\n    {\"read\":\"KBeezCONC\",\"player\":\"KBeezCONC\",\"hq\":25,\"power\":\"96.1M\"},\n    {\"read\":\"S0FIA\",\"player\":\"S0FIA\",\"hq\":25,\"power\":\"78.2M\"},\n    {\"read\":\"MiniAB\",\"player\":\"MiniAB\",\"hq\":22,\"power\":\"49.3M\"},\n    {\"read\":\"Chezstar800\",\"player\":\"Chezstar800\",\"hq\":24,\"power\":\"52.9M\"},\n    {\"read\":\"Wild Bèard\",\"player\":\"Wild Bèard\",\"hq\":24,\"power\":\"60.4M\"}\n]\n```",
+  "rows": [
+    {
+      "player": "Space C0wboy",
+      "metric": "HQLevel",
+      "value": 23.0,
+      "read_name": "Space C0wboy",
+      "model_match": "Space C0wboy"
+    },
+    {
+      "player": "Space C0wboy",
+      "metric": "Power",
+      "value": 50000000.0,
+      "read_name": "Space C0wboy",
+      "model_match": "Space C0wboy"
+    },
+    {
+      "player": "EnemyHelicopter",
+      "metric": "HQLevel",
+      "value": 27.0,
+      "read_name": "EnemyHelicopter",
+      "model_match": "EnemyHelicopter"
+    },
+    {
+      "player": "EnemyHelicopter",
+      "metric": "Power",
+      "value": 99100000.0,
+      "read_name": "EnemyHelicopter",
+      "model_match": "EnemyHelicopter"
+    },
+    {
+      "player": "KBeezCONC",
+      "metric": "HQLevel",
+      "value": 25.0,
+      "read_name": "KBeezCONC",
+      "model_match": "KBeezCONC"
+    },
+    {
+      "player": "KBeezCONC",
+      "metric": "Power",
+      "value": 96100000.0,
+      "read_name": "KBeezCONC",
+      "model_match": "KBeezCONC"
+    },
+    {
+      "player": "S0FIA",
+      "metric": "HQLevel",
+      "value": 25.0,
+      "read_name": "S0FIA",
+      "model_match": "S0FIA"
+    },
+    {
+      "player": "S0FIA",
+      "metric": "Power",
+      "value": 78200000.0,
+      "read_name": "S0FIA",
+      "model_match": "S0FIA"
+    },
+    {
+      "player": "MiniAB",
+      "metric": "HQLevel",
+      "value": 22.0,
+      "read_name": "MiniAB",
+      "model_match": "MiniAB"
+    },
+    {
+      "player": "MiniAB",
+      "metric": "Power",
+      "value": 49300000.0,
+      "read_name": "MiniAB",
+      "model_match": "MiniAB"
+    },
+    {
+      "player": "Chezstar800",
+      "metric": "HQLevel",
+      "value": 24.0,
+      "read_name": "Chezstar800",
+      "model_match": "Chezstar800"
+    },
+    {
+      "player": "Chezstar800",
+      "metric": "Power",
+      "value": 52900000.0,
+      "read_name": "Chezstar800",
+      "model_match": "Chezstar800"
+    },
+    {
+      "player": "Wild Bèard",
+      "metric": "HQLevel",
+      "value": 24.0,
+      "read_name": "Wild Bèard",
+      "model_match": "Wild Bèard"
+    },
+    {
+      "player": "Wild Bèard",
+      "metric": "Power",
+      "value": 60400000.0,
+      "read_name": "Wild Bèard",
+      "model_match": "Wild Bèard"
+    }
+  ]
+}

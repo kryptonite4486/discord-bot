@@ -21,11 +21,20 @@ configured vision model (OCR_VISION_* from .env, the same entry point as
 ``samples/ocr_cache/synthetic/`` holds the truth with realistic misreads
 injected, which exercises the matcher harder than a clean model read.
 
+``--roster-hints`` (plan step 7) sends the roster's names in the OCR prompt,
+as ingest does with OCR_ROSTER_HINTS on, and scores with the ``scored``
+matcher unless ``--matcher`` says otherwise. The model's ``player`` claims
+reach the matcher's tier 4, and the report adds how often a claim was right,
+wrong, or named a roster member who isn't on the screenshot. Its replies
+live in their own cache, ``samples/ocr_cache/roster/`` (``--record`` fills
+it; ``--live`` runs fresh).
+
     .venv/bin/python scripts/eval_names.py
     .venv/bin/python scripts/eval_names.py --cache samples/ocr_cache/synthetic
     .venv/bin/python scripts/eval_names.py --matcher mypkg.module:match_names
     .venv/bin/python scripts/eval_names.py --record
     .venv/bin/python scripts/eval_names.py --live --env ../../.env
+    .venv/bin/python scripts/eval_names.py --roster-hints --record
 
 Matchers take a ``MatchRequest`` and return ``{read_name: outcome}``; see
 ``normalize_outcome`` for the accepted outcome shapes. Add a new one to
@@ -57,6 +66,7 @@ SAMPLES_DIR = ROOT / "samples"
 ROSTER_PATH = SAMPLES_DIR / "roster.json"
 CACHE_DIR = SAMPLES_DIR / "ocr_cache"
 SYNTHETIC_CACHE_DIR = CACHE_DIR / "synthetic"
+ROSTER_CACHE_DIR = CACHE_DIR / "roster"
 
 # Truth "kind" -> the metric each truth value is stored as (member cards
 # carry two: HQLevel and Power, or just ArenaPower for arena).
@@ -81,6 +91,11 @@ class ReadRow:
     player: str
     metric: str
     value: float
+    # Roster prompt only: the known member the model says this row is, and
+    # whether the reply had its own "read" (without one, ``player`` is the
+    # model's pick and the claim can't be checked).
+    model_match: str | None = None
+    has_read: bool = True
 
 
 @dataclass(frozen=True)
@@ -100,6 +115,10 @@ class MatchRequest:
     @property
     def read_names(self) -> list[str]:
         return list(dict.fromkeys(r.player for r in self.reads))
+
+    @property
+    def model_matches(self) -> dict[str, str]:
+        return {r.player: r.model_match for r in self.reads if r.model_match}
 
 
 @dataclass(frozen=True)
@@ -173,7 +192,17 @@ def load_cached_reads(cache_dir: Path, sample: Sample) -> list[ReadRow] | None:
     if not path.is_file():
         return None
     data = json.loads(path.read_text(encoding="utf-8"))
-    return [ReadRow(r["player"], r["metric"], float(r["value"])) for r in data["rows"]]
+    return [_read_row(r) for r in data["rows"]]
+
+
+def _read_row(r: Mapping[str, Any]) -> ReadRow:
+    return ReadRow(
+        r["player"],
+        r["metric"],
+        float(r["value"]),
+        r.get("model_match"),
+        r.get("read_name", r["player"]) is not None,
+    )
 
 
 # --------------------------------------------------------------------------
@@ -194,7 +223,11 @@ def _scored(request: MatchRequest) -> Mapping[str, Any]:
     for row in request.reads:
         values.setdefault(row.player, {})[row.metric] = row.value
     matches = match_names(
-        request.read_names, request.roster, values=values, last_values=request.last_values
+        request.read_names,
+        request.roster,
+        model_matches=request.model_matches,
+        values=values,
+        last_values=request.last_values,
     )
     return {
         read: {
@@ -309,6 +342,8 @@ class RowResult:
     suggestion: str | None
     in_roster: bool
     verdict: str  # correct | false_merge | ocr_collision | split | new_kept | missed | misread_new
+    model_match: str | None = None
+    has_read: bool = True
 
 
 @dataclass
@@ -317,6 +352,8 @@ class SampleReport:
     kind: str
     rows: list[RowResult] = field(default_factory=list)
     phantoms: list[str] = field(default_factory=list)
+    # The model's claims naming a roster member who isn't on this screenshot.
+    offscreen_claims: list[tuple[str, str]] = field(default_factory=list)
     error: str | None = None
 
     def counts(self) -> Counter[str]:
@@ -359,6 +396,12 @@ def evaluate_sample(
     aligned = align(sample.truth, reads)
     used = {read for _, read in aligned if read is not None}
     report.phantoms = [n for n in request.read_names if n not in used]
+    claims = request.model_matches
+    no_read = {r.player for r in reads if not r.has_read}
+    on_screen = {row.player for row in sample.truth}
+    report.offscreen_claims = [
+        (read, claim) for read, claim in claims.items() if claim not in on_screen
+    ]
     for row, read in aligned:
         outcome = outcomes.get(read) if read is not None else None
         verdict = classify(row.player, read, outcome, roster.players)
@@ -371,6 +414,8 @@ def evaluate_sample(
                 suggestion=outcome.suggestion if outcome else None,
                 in_roster=row.player in roster.players,
                 verdict=verdict,
+                model_match=claims.get(read) if read is not None else None,
+                has_read=read not in no_read,
             )
         )
     return report
@@ -391,6 +436,13 @@ class Summary:
     suggested: int = 0
     suggested_right: int = 0
     tiers: Counter[str] = field(default_factory=Counter)
+    # Roster prompt: the model's "player" claims on rows OCR read.
+    claims: int = 0
+    claims_right: int = 0
+    claims_wrong: int = 0
+    claims_offscreen: int = 0  # claimed someone not on the screenshot
+    new_forced: int = 0  # a new player (not in the roster) claimed as someone stored
+    no_read: int = 0  # reply had no separate "read" for the row
 
     @property
     def scored(self) -> int:
@@ -430,11 +482,18 @@ def summarize(reports: Iterable[SampleReport]) -> Summary:
     s = Summary()
     for report in reports:
         s.phantoms += len(report.phantoms)
+        s.claims_offscreen += len(report.offscreen_claims)
         for r in report.rows:
             s.rows += 1
             if r.verdict == "missed":
                 s.missed += 1
                 continue
+            s.no_read += not r.has_read
+            if r.model_match is not None:
+                s.claims += 1
+                s.claims_right += r.model_match == r.truth
+                s.claims_wrong += r.model_match != r.truth
+                s.new_forced += not r.in_roster
             s.correct += r.verdict == "correct"
             s.false_merges += r.verdict == "false_merge"
             s.ocr_collisions += r.verdict == "ocr_collision"
@@ -516,24 +575,32 @@ def make_ocr(base_url: str | None = None) -> Any:
     )
 
 
-def run_ocr(sample: Sample, ocr: Any) -> dict[str, Any]:
-    """One live OCR call, through the same entry point the bot's ingest uses."""
+def run_ocr(sample: Sample, ocr: Any, roster: list[str] | None = None) -> dict[str, Any]:
+    """One live OCR call, through the same entry point the bot's ingest uses.
+
+    ``roster`` is sent in the prompt (``--roster-hints``)."""
     from bot.ocr.pipeline import extract_metrics_from_image
 
-    result = extract_metrics_from_image(sample.image, kind=sample.kind, ocr=ocr)  # type: ignore[arg-type]
-    return {
+    result = extract_metrics_from_image(
+        sample.image, kind=sample.kind, ocr=ocr, roster=roster  # type: ignore[arg-type]
+    )
+    rows: list[dict[str, Any]] = []
+    for m in result.metrics:
+        row: dict[str, Any] = {"player": m.player_name, "metric": m.metric_type, "value": m.value}
+        if roster:
+            row.update(read_name=m.read_name, model_match=m.model_match)
+        rows.append(row)
+    data: dict[str, Any] = {
         "image": sample.image.name,
         "kind": sample.kind,
         "source": "live",
         "model": ocr.model,
         "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "warnings": result.warnings,
-        "raw_text": result.raw_text,
-        "rows": [
-            {"player": m.player_name, "metric": m.metric_type, "value": m.value}
-            for m in result.metrics
-        ],
     }
+    if roster:
+        data["prompt_roster"] = f"samples/roster.json players ({len(roster)} names)"
+    data.update(warnings=result.warnings, raw_text=result.raw_text, rows=rows)
+    return data
 
 
 # --------------------------------------------------------------------------
@@ -587,6 +654,15 @@ def print_report(reports: list[SampleReport], *, verbose: bool) -> Summary:
         )
     else:
         print("Tier shares / suggestions: not reported by this matcher")
+    if total.claims or total.claims_offscreen or total.no_read:
+        print(
+            f"Model claims: {total.claims} on {total.scored} rows; "
+            f"{total.claims_right} right, {total.claims_wrong} wrong "
+            f"({total.new_forced} put a new player on a stored name); "
+            f"{total.claims_offscreen} named someone not on screen"
+        )
+        if total.no_read:
+            print(f"Rows without a separate read: {total.no_read}")
 
     problems = [
         (report.stem, row)
@@ -609,6 +685,8 @@ def print_report(reports: list[SampleReport], *, verbose: bool) -> Summary:
         for stem, row in problems:
             extra = f" tier={row.tier}" if row.tier else ""
             extra += f" suggest={row.suggestion!r}" if row.suggestion else ""
+            if row.model_match is not None and row.model_match != row.truth:
+                extra += f" model-claim={row.model_match!r}"
             print(
                 f"  {stem}: {row.read!r} -> {row.final!r}, truth {row.truth!r}"
                 f"  [{labels.get(row.verdict, row.verdict)}]{extra}"
@@ -616,6 +694,8 @@ def print_report(reports: list[SampleReport], *, verbose: bool) -> Summary:
         for report in reports:
             for name in report.phantoms:
                 print(f"  {report.stem}: read {name!r} matches no truth row [phantom]")
+            for read, claim in report.offscreen_claims:
+                print(f"  {report.stem}: read {read!r} claimed {claim!r}, who isn't on screen")
     return total
 
 
@@ -628,11 +708,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
         "--matcher",
-        default="baseline",
-        help=f"registered name ({', '.join(sorted(MATCHERS))}) or module:function",
+        help=f"registered name ({', '.join(sorted(MATCHERS))}) or module:function "
+        "(default baseline; scored with --roster-hints)",
     )
     parser.add_argument(
-        "--cache", type=Path, default=CACHE_DIR, help="OCR reply cache directory (default samples/ocr_cache)"
+        "--cache",
+        type=Path,
+        help="OCR reply cache directory (default samples/ocr_cache, or "
+        "samples/ocr_cache/roster with --roster-hints)",
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--record", action="store_true", help="run the vision model and refresh the cache")
@@ -640,7 +723,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--roster-hints",
         action="store_true",
-        help="send the roster in the OCR prompt (plan step 7; not implemented yet)",
+        help="send the roster in the OCR prompt (plan step 7), as OCR_ROSTER_HINTS does",
     )
     parser.add_argument("--env", type=Path, help="load OCR_VISION_* from this .env file")
     parser.add_argument("--base-url", help="override OCR_VISION_BASE_URL")
@@ -648,21 +731,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="list every row, not just problems")
     args = parser.parse_args(argv)
 
-    if args.roster_hints:
-        print(
-            "--roster-hints is not implemented yet (plan step 7): the OCR pipeline "
-            "does not accept a roster for its prompt.",
-            file=sys.stderr,
-        )
-        return 2
-
+    matcher_name = args.matcher or ("scored" if args.roster_hints else "baseline")
     try:
-        matcher = resolve_matcher(args.matcher)
+        matcher = resolve_matcher(matcher_name)
     except (ValueError, ImportError, AttributeError) as exc:
         parser.error(str(exc))
 
     samples = load_samples()
-    cache_dir = args.cache if args.cache.is_absolute() else ROOT / args.cache
+    roster = Roster.load()
+    prompt_roster = sorted(roster.players) if args.roster_hints else None
+    cache_arg = args.cache or (ROSTER_CACHE_DIR if args.roster_hints else CACHE_DIR)
+    cache_dir = cache_arg if cache_arg.is_absolute() else ROOT / cache_arg
     reads: dict[str, list[ReadRow] | None] = {}
     if args.record or args.live:
         if args.env:
@@ -671,14 +750,16 @@ def main(argv: list[str] | None = None) -> int:
             load_dotenv(args.env, override=True)
         ocr = make_ocr(args.base_url)
         print(f"OCR server {ocr.base_url}, model {ocr.model}")
+        if prompt_roster:
+            print(f"Roster in the prompt: {len(prompt_roster)} names")
         for sample in samples:
             try:
-                data = run_ocr(sample, ocr)
+                data = run_ocr(sample, ocr, prompt_roster)
             except Exception as exc:  # noqa: BLE001  (report every failure, keep going)
                 print(f"  {sample.stem}: {type(exc).__name__}: {exc}", file=sys.stderr)
                 reads[sample.stem] = None
                 continue
-            reads[sample.stem] = [ReadRow(r["player"], r["metric"], r["value"]) for r in data["rows"]]
+            reads[sample.stem] = [_read_row(r) for r in data["rows"]]
             if args.record:
                 cache_dir.mkdir(parents=True, exist_ok=True)
                 path = cache_dir / sample.cache_name
@@ -691,8 +772,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"No cached OCR reads in {cache_dir}; run with --record first.", file=sys.stderr)
             return 1
 
-    reports = evaluate(reads, matcher, samples=samples)
-    print(f"Matcher: {args.matcher}   reads: {'live' if args.live or args.record else cache_dir}\n")
+    reports = evaluate(reads, matcher, samples=samples, roster=roster)
+    source = "live" if args.live or args.record else cache_dir
+    hints = "   roster hints: on" if args.roster_hints else ""
+    print(f"Matcher: {matcher_name}   reads: {source}{hints}\n")
     total = print_report(reports, verbose=args.verbose)
     if args.json:
         print()
