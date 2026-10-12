@@ -64,25 +64,25 @@ class PromptTests(unittest.TestCase):
                 self.assertNotIn('"read"', plain)
 
 
-ROSTER = ["Alice", "KyoKilla", "Bob"]
+ROSTER = ["Alice", "GuoGilla", "Bob"]
 
 
 class ParseTests(unittest.TestCase):
     def test_read_is_the_name_and_player_the_claim(self) -> None:
-        rows = [{"read": "Kyokila", "player": "KyoKilla", "value": 5}]
+        rows = [{"read": "Guogila", "player": "GuoGilla", "value": 5}]
         (m,), _ = _rows_to_metrics(rows, kind="power", roster=ROSTER)
-        self.assertEqual((m.player_name, m.read_name, m.model_match), ("Kyokila", "Kyokila", "KyoKilla"))
+        self.assertEqual((m.player_name, m.read_name, m.model_match), ("Guogila", "Guogila", "GuoGilla"))
         self.assertEqual((m.metric_type, m.value), ("Power", 5.0))
 
     def test_claims_outside_the_roster_or_null_are_no_claim(self) -> None:
         rows = [
-            {"read": "Kyokila", "player": "Kyokilla", "value": 1},  # not in the roster
+            {"read": "Guogila", "player": "Guogilla", "value": 1},  # not in the roster
             {"read": "NewGuy", "player": None, "value": 2},
             {"read": "Other", "player": "null", "value": 3},
             {"read": "Alyce", "value": 4},  # no player key at all
         ]
         metrics, _ = _rows_to_metrics(rows, kind="power", roster=ROSTER)
-        self.assertEqual([m.player_name for m in metrics], ["Kyokila", "NewGuy", "Other", "Alyce"])
+        self.assertEqual([m.player_name for m in metrics], ["Guogila", "NewGuy", "Other", "Alyce"])
         self.assertEqual([m.model_match for m in metrics], [None] * 4)
 
     def test_missing_read_falls_back_without_a_claim(self) -> None:
@@ -130,14 +130,14 @@ class VisionCallTests(unittest.TestCase):
     def test_dedup_keys_on_the_read(self) -> None:
         reply = json.dumps(
             [
-                {"read": "Kyokila", "player": "KyoKilla", "value": 1},
-                {"read": "KyoKiIla", "player": "KyoKilla", "value": 2},
-                {"read": "Kyokila", "player": "KyoKilla", "value": 1},  # repeated row
+                {"read": "Guogila", "player": "GuoGilla", "value": 1},
+                {"read": "GuoGiIla", "player": "GuoGilla", "value": 2},
+                {"read": "Guogila", "player": "GuoGilla", "value": 1},  # repeated row
             ]
         )
         result, _ = self._extract(reply, ROSTER)
-        self.assertEqual(sorted(m.player_name for m in result.metrics), ["KyoKiIla", "Kyokila"])
-        self.assertEqual({m.model_match for m in result.metrics}, {"KyoKilla"})
+        self.assertEqual(sorted(m.player_name for m in result.metrics), ["GuoGiIla", "Guogila"])
+        self.assertEqual({m.model_match for m in result.metrics}, {"GuoGilla"})
 
     def test_roster_sent_sorted_with_more_tokens(self) -> None:
         _, kwargs = self._extract("[]", ["bob", "Alice", "Bob", "Alice"])
@@ -285,7 +285,7 @@ class EndToEndTests(unittest.IsolatedAsyncioTestCase):
         await self.db.connect()
         await self.db.upsert_metrics(
             "g",
-            [(W1, "KyoKilla", "Power", 30e6), (W1, "Thunderstrike", "Power", 20e6)],
+            [(W1, "GuoGilla", "Power", 30e6), (W1, "Thunderstrike", "Power", 20e6)],
             channel_id="c",
         )
 
@@ -296,7 +296,7 @@ class EndToEndTests(unittest.IsolatedAsyncioTestCase):
     async def test_model_claim_reaches_tier_4(self) -> None:
         reply = json.dumps(
             [
-                {"read": "Kyokila", "player": "KyoKilla", "value": 31_000_000},
+                {"read": "Guogila", "player": "GuoGilla", "value": 31_000_000},
                 # A claim the model can't back up with its own read: ignored.
                 {"read": "Newcomer", "player": "Thunderstrike", "value": 5_000_000},
                 # A hallucinated name that isn't in the roster: no claim.
@@ -318,17 +318,17 @@ class EndToEndTests(unittest.IsolatedAsyncioTestCase):
             summary = await cog._process_attachments(_images(1), "power", W2, "g", "c")
 
         self.assertEqual(
-            _roster_line(chat.call_args.kwargs["prompt"]), ["KyoKilla", "Thunderstrike"]
+            _roster_line(chat.call_args.kwargs["prompt"]), ["GuoGilla", "Thunderstrike"]
         )
         (model_matches, matches), = calls
-        self.assertEqual(model_matches, {"Kyokila": "KyoKilla", "Newcomer": "Thunderstrike"})
-        self.assertEqual((matches["Kyokila"].tier, matches["Kyokila"].final), (4, "KyoKilla"))
+        self.assertEqual(model_matches, {"Guogila": "GuoGilla", "Newcomer": "Thunderstrike"})
+        self.assertEqual((matches["Guogila"].tier, matches["Guogila"].final), (4, "GuoGilla"))
         self.assertEqual(matches["Newcomer"].final, "Newcomer")
         self.assertEqual(matches["Stranger"].final, "Stranger")
-        self.assertIn("🔤 matched `Kyokila` → `KyoKilla`", summary)
+        self.assertIn("🔤 matched `Guogila` → `GuoGilla`", summary)
         names = await self.db.player_name_counts("g", "c")
         self.assertEqual(
-            (names["KyoKilla"], names["Newcomer"], names["Stranger"]), (2, 1, 1)
+            (names["GuoGilla"], names["Newcomer"], names["Stranger"]), (2, 1, 1)
         )
 
 

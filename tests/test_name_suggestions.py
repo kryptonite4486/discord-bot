@@ -41,7 +41,7 @@ class _DbCase(unittest.IsolatedAsyncioTestCase):
         await self.db.close()
         self._tmp.cleanup()
 
-    async def _suggest(self, read="Kyokila", stored="KyoKilla", *, kind="misread", channel=C):
+    async def _suggest(self, read="Guogila", stored="GuoGilla", *, kind="misread", channel=C):
         row, _ = await self.db.create_name_suggestion(
             G, channel, read, stored, kind=kind, score=0.8, week_start=W2, uploader_id=UPLOADER
         )
@@ -51,7 +51,7 @@ class _DbCase(unittest.IsolatedAsyncioTestCase):
 class SuggestionDbTests(_DbCase):
     async def test_create_dedup_and_list(self) -> None:
         row, created = await self.db.create_name_suggestion(
-            G, C, "Kyokila", "KyoKilla", kind="misread", score=0.81, week_start=W2,
+            G, C, "Guogila", "GuoGilla", kind="misread", score=0.81, week_start=W2,
             uploader_id=UPLOADER,
         )
         self.assertTrue(created)
@@ -61,7 +61,7 @@ class SuggestionDbTests(_DbCase):
         )
         # The same open pair is reused, not added again.
         again, created = await self.db.create_name_suggestion(
-            G, C, "Kyokila", "KyoKilla", kind="misread", uploader_id=OTHER
+            G, C, "Guogila", "GuoGilla", kind="misread", uploader_id=OTHER
         )
         self.assertFalse(created)
         self.assertEqual(again["SuggestionId"], row["SuggestionId"])
@@ -86,7 +86,7 @@ class SuggestionDbTests(_DbCase):
         self.assertIsNotNone(got["ResolvedAt"])
         self.assertEqual(await self.db.open_name_suggestions(G, C), [])
         fresh, created = await self.db.create_name_suggestion(
-            G, C, "Kyokila", "KyoKilla", kind="misread"
+            G, C, "Guogila", "GuoGilla", kind="misread"
         )
         self.assertTrue(created)
         self.assertGreater(fresh["SuggestionId"], sid)
@@ -176,7 +176,7 @@ class RejectedAliasTests(_DbCase):
                 PlayerName TEXT, Source TEXT NOT NULL, CreatedAt TEXT NOT NULL,
                 PRIMARY KEY (GuildId, ChannelId, AliasKey)
             );
-            INSERT INTO PlayerAlias VALUES ('g', 'c', 'kyokiia', 'KyoKilla', 'admin_rename', 'x');
+            INSERT INTO PlayerAlias VALUES ('g', 'c', 'guogiia', 'GuoGilla', 'admin_rename', 'x');
             INSERT INTO PlayerAlias VALUES ('g', 'c', 'vex', NULL, 'suggestion_reject', 'x');
             """
         )
@@ -185,9 +185,9 @@ class RejectedAliasTests(_DbCase):
         db = Database(path)
         await db.connect()
         try:
-            self.assertEqual(await db.player_aliases("g", "c"), {"kyokiia": "KyoKilla", "vex": None})
-            await db.record_alias("g", "c", "kyokiia", None, source="suggestion_reject", rejected="X")
-            self.assertEqual(await db.rejected_aliases("g", "c"), {"kyokiia": {"X"}})
+            self.assertEqual(await db.player_aliases("g", "c"), {"guogiia": "GuoGilla", "vex": None})
+            await db.record_alias("g", "c", "guogiia", None, source="suggestion_reject", rejected="X")
+            self.assertEqual(await db.rejected_aliases("g", "c"), {"guogiia": {"X"}})
         finally:
             await db.close()
 
@@ -207,22 +207,22 @@ class RejectedMatchingTests(unittest.TestCase):
         self.assertEqual((unrelated.kind, unrelated.candidate), ("suggest", "Barnio"))
 
     def test_rejection_blocks_lookalikes_and_the_models_pick(self) -> None:
-        known = {"KyoKilla": 3}
-        self.assertEqual(match_names(["Kyokilla"], known)["Kyokilla"].kind, "lookalike")
-        rejected = {lookalike_key("Kyokilla"): {"KyoKilla"}}
-        self.assertEqual(match_names(["Kyokilla"], known, rejected=rejected)["Kyokilla"].kind, "new")
+        known = {"GuoGilla": 3}
+        self.assertEqual(match_names(["Guogilla"], known)["Guogilla"].kind, "lookalike")
+        rejected = {lookalike_key("Guogilla"): {"GuoGilla"}}
+        self.assertEqual(match_names(["Guogilla"], known, rejected=rejected)["Guogilla"].kind, "new")
         picked = match_names(
-            ["Kyokila"], known, rejected={"kyokiia": {"KyoKilla"}},
-            model_matches={"Kyokila": "KyoKilla"},
+            ["Guogila"], known, rejected={"guogiia": {"GuoGilla"}},
+            model_matches={"Guogila": "GuoGilla"},
         )
-        self.assertEqual(picked["Kyokila"].kind, "new")
+        self.assertEqual(picked["Guogila"].kind, "new")
 
     def test_a_rejection_does_not_block_a_legitimate_match(self) -> None:
         # The old semantics (a negative alias keyed only by the read) would
         # leave this read unmatched against everyone; a rejected pair
         # only rules out its own player.
-        known = {"Thunderstrike": 4, "KyoKilla": 3}
-        rejected = {lookalike_key("Thunderstrik"): {"KyoKilla"}}
+        known = {"Thunderstrike": 4, "GuoGilla": 3}
+        rejected = {lookalike_key("Thunderstrik"): {"GuoGilla"}}
         m = match_names(["Thunderstrik"], known, rejected=rejected)["Thunderstrik"]
         self.assertEqual((m.kind, m.final), ("fuzzy_auto", "Thunderstrike"))
         blanket = match_names(["Thunderstrik"], known, aliases={lookalike_key("Thunderstrik"): None})
@@ -257,7 +257,7 @@ class _IngestCase(_DbCase):
         await super().asyncSetUp()
         await self.db.upsert_metrics(
             G,
-            [(W1, "KyoKilla", "Power", 30e6), (W1, "Thunderstrike", "Power", 20e6)],
+            [(W1, "GuoGilla", "Power", 30e6), (W1, "Thunderstrike", "Power", 20e6)],
             channel_id=C,
         )
         self.cog = _cog(self.db)
@@ -272,37 +272,37 @@ class _IngestCase(_DbCase):
 
 class IngestPersistTests(_IngestCase):
     async def test_ocr_batch_stores_suggestions(self) -> None:
-        summary = await self._upload(("Kyokila", "Power", 90e6))
+        summary = await self._upload(("Guogila", "Power", 90e6))
         self.assertIsInstance(summary, IngestReport)
-        self.assertIn("❓ `Kyokila` may be `KyoKilla`", summary)
+        self.assertIn("❓ `Guogila` may be `GuoGilla`", summary)
         (s,) = summary.suggestions
         self.assertEqual(
             (s["ReadName"], s["SuggestedName"], s["Kind"], s["UploaderId"], s["WeekStart"]),
-            ("Kyokila", "KyoKilla", "misread", str(UPLOADER), W2),
+            ("Guogila", "GuoGilla", "misread", str(UPLOADER), W2),
         )
         self.assertGreater(s["Score"], 0.7)
         # Saved under the read name, as before.
-        self.assertEqual((await self.db.player_name_counts(G, C))["Kyokila"], 1)
-        # Kyokila is a stored name now, so a later upload matches it exactly
+        self.assertEqual((await self.db.player_name_counts(G, C))["Guogila"], 1)
+        # Guogila is a stored name now, so a later upload matches it exactly
         # and the suggestion isn't repeated (an open pair is never stored twice).
-        again = await self._upload(("Kyokila", "Power", 91e6), week=W3, uploader=OTHER)
+        again = await self._upload(("Guogila", "Power", 91e6), week=W3, uploader=OTHER)
         self.assertEqual(again.suggestions, ())
         self.assertEqual(await self.db.count_open_name_suggestions(G, C), 1)
 
     async def test_pasted_rows_store_suggestions(self) -> None:
         count, notes, suggestions = await self.cog._ingest_pasted(
-            G, C, "power", "Kyokila, 90000000", W2, uploader_id=UPLOADER
+            G, C, "power", "Guogila, 90000000", W2, uploader_id=UPLOADER
         )
         self.assertEqual(count, 1)
-        self.assertIn("❓ `Kyokila` may be `KyoKilla`", notes)
+        self.assertIn("❓ `Guogila` may be `GuoGilla`", notes)
         self.assertEqual([s["UploaderId"] for s in suggestions], [str(UPLOADER)])
 
     async def test_storage_failure_keeps_the_reply(self) -> None:
         with patch.object(
             self.db, "create_name_suggestion", side_effect=RuntimeError("x")
         ), self.assertLogs("bot.cogs.ingest", "ERROR"):
-            summary = await self._upload(("Kyokila", "Power", 90e6))
-        self.assertIn("❓ `Kyokila` may be `KyoKilla`", summary)
+            summary = await self._upload(("Guogila", "Power", 90e6))
+        self.assertIn("❓ `Guogila` may be `GuoGilla`", summary)
         self.assertEqual(summary.suggestions, ())
 
 
@@ -334,7 +334,7 @@ def _labels(view: discord.ui.View) -> list[list[str]]:
 
 class ReplyTests(_IngestCase):
     async def _reply(self, n: int, *, expired: bool = False):
-        rows = [await self._suggest(f"Reader{i}x", "KyoKilla") for i in range(n)]
+        rows = [await self._suggest(f"Reader{i}x", "GuoGilla") for i in range(n)]
         inter = _reply_interaction(expired=expired)
         await self.cog._reply_with_suggestions(inter, IngestReport("Batch complete.", rows))  # type: ignore[arg-type]
         return rows, inter.sent
@@ -351,7 +351,7 @@ class ReplyTests(_IngestCase):
                 [f"names:sug:{rows[1]['SuggestionId']}:yes", f"names:sug:{rows[1]['SuggestionId']}:no"],
             ],
         )
-        self.assertIn("Same player: Reader0x → KyoKilla", str(view.to_components()))
+        self.assertIn("Same player: Reader0x → GuoGilla", str(view.to_components()))
         self.assertIn("2** possible name match(es) to confirm below", msg["content"])
         got = await self.db.get_name_suggestion(rows[1]["SuggestionId"])
         self.assertEqual((got["MessageId"], got["MessageChannelId"]), ("555", C))
@@ -446,11 +446,11 @@ def _rows(view: discord.ui.View) -> list[list[dict]]:
 class AnswerTests(_IngestCase):
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
-        await self.db.upsert_metrics(G, [(W2, "Kyokila", "Power", 90e6)], channel_id=C)
+        await self.db.upsert_metrics(G, [(W2, "Guogila", "Power", 90e6)], channel_id=C)
         await self.db.upsert_metrics(G, [(W2, "Barnie", "Power", 5e6)], channel_id=C)
         await self.db.upsert_metrics(G, [(W1, "Barney", "Power", 1e6)], channel_id=C)
         # An older alias that pointed at the misread spelling.
-        await self.db.record_alias(G, C, "kyokiiia", "Kyokila", source="admin_rename")
+        await self.db.record_alias(G, C, "guogiiia", "Guogila", source="admin_rename")
         self.s = await self._suggest()
         self.other = await self._suggest("Barnie", "Barney")
         self.view = nr.suggestion_view([self.s, self.other])
@@ -479,14 +479,14 @@ class AnswerTests(_IngestCase):
         got = await self.db.get_name_suggestion(self.s["SuggestionId"])
         self.assertEqual(got["ResolvedBy"], str(UPLOADER))
         names = await self.db.player_name_counts(G, C)
-        self.assertNotIn("Kyokila", names)
-        self.assertEqual(names["KyoKilla"], 2)
+        self.assertNotIn("Guogila", names)
+        self.assertEqual(names["GuoGilla"], 2)
         self.assertEqual(
             await self.db.player_aliases(G, C),
-            {lookalike_key("Kyokila"): "KyoKilla", "kyokiiia": "KyoKilla"},
+            {lookalike_key("Guogila"): "GuoGilla", "guogiiia": "GuoGilla"},
         )
         async with self.db.conn.execute(
-            "SELECT Source FROM PlayerAlias WHERE AliasKey = ?", (lookalike_key("Kyokila"),)
+            "SELECT Source FROM PlayerAlias WHERE AliasKey = ?", (lookalike_key("Guogila"),)
         ) as cur:
             self.assertEqual((await cur.fetchone())["Source"], "suggestion_accept")
         # The answered row shows its outcome, disabled; the other row is untouched.
@@ -494,7 +494,7 @@ class AnswerTests(_IngestCase):
         first, second = _rows(view)
         self.assertEqual(len(first), 1)
         self.assertTrue(first[0]["disabled"])
-        self.assertIn("✅ Kyokila merged into KyoKilla by user7", first[0]["label"])
+        self.assertIn("✅ Guogila merged into GuoGilla by user7", first[0]["label"])
         self.assertEqual(
             [b["custom_id"] for b in second],
             [f"names:sug:{self.other['SuggestionId']}:yes", f"names:sug:{self.other['SuggestionId']}:no"],
@@ -528,26 +528,26 @@ class AnswerTests(_IngestCase):
         inter = await self._answer(action="no")
         self.assertEqual(await self._status(), "rejected")
         self.assertEqual(
-            await self.db.rejected_aliases(G, C), {lookalike_key("Kyokila"): {"KyoKilla"}}
+            await self.db.rejected_aliases(G, C), {lookalike_key("Guogila"): {"GuoGilla"}}
         )
-        self.assertEqual(await self.db.player_aliases(G, C), {"kyokiiia": "Kyokila"})
-        self.assertIn("❌ Kyokila kept separate from KyoKilla by user7", _rows(inter.response.edited_view)[0][0]["label"])
-        # Kyokila is stored now, so drop it to make the matcher consider the pair again.
-        await self.db.conn.execute("DELETE FROM WeeklyMetrics WHERE PlayerName = 'Kyokila'")
+        self.assertEqual(await self.db.player_aliases(G, C), {"guogiiia": "Guogila"})
+        self.assertIn("❌ Guogila kept separate from GuoGilla by user7", _rows(inter.response.edited_view)[0][0]["label"])
+        # Guogila is stored now, so drop it to make the matcher consider the pair again.
+        await self.db.conn.execute("DELETE FROM WeeklyMetrics WHERE PlayerName = 'Guogila'")
         await self.db.conn.commit()
-        summary = await self._upload(("Kyokila", "Power", 95e6), week=W3)
-        self.assertNotIn("may be `KyoKilla`", summary)
+        summary = await self._upload(("Guogila", "Power", 95e6), week=W3)
+        self.assertNotIn("may be `GuoGilla`", summary)
         self.assertEqual(summary.suggestions, ())
 
     async def test_conflict_leaves_it_open(self) -> None:
-        await self.db.upsert_metrics(G, [(W2, "KyoKilla", "Power", 31e6)], channel_id=C)
+        await self.db.upsert_metrics(G, [(W2, "GuoGilla", "Power", 31e6)], channel_id=C)
         inter = await self._answer()
         self.assertEqual(await self._status(), "open")
         (text,) = inter.response.messages
         self.assertIn("Nothing changed", text)
         self.assertIn("/admin rename-player", text)
         self.assertIn("on_conflict", text)
-        self.assertEqual((await self.db.player_name_counts(G, C))["Kyokila"], 1)
+        self.assertEqual((await self.db.player_name_counts(G, C))["Guogila"], 1)
         self.assertIsNone(inter.response.edited_view)
 
     async def test_backup_failure_changes_nothing(self) -> None:
@@ -561,10 +561,10 @@ class AnswerTests(_IngestCase):
             await nr.answer_suggestion(inter, self.s["SuggestionId"], "yes")  # type: ignore[arg-type]
         self.assertEqual(await self._status(), "open")
         self.assertIn("safety backup failed", inter.followups[0])
-        self.assertIn("Kyokila", await self.db.player_name_counts(G, C))
+        self.assertIn("Guogila", await self.db.player_name_counts(G, C))
 
     async def test_stale_on_click(self) -> None:
-        await self.db.rename_player(G, "Kyokila", "Someone", channel_id=C)
+        await self.db.rename_player(G, "Guogila", "Someone", channel_id=C)
         inter = await self._answer()
         self.assertEqual(await self._status(), "stale")
         self.assertIn("no longer applies", _rows(inter.response.edited_view)[0][0]["label"])

@@ -34,21 +34,21 @@ from bot.utils.tiers import Tiers  # noqa: E402
 
 class ReconcileTests(unittest.TestCase):
     def test_case_and_symbol_misreads_map_to_stored_spelling(self) -> None:
-        known = {"KryOGeN": 12, "KyoKilla": 9, "S0FIA": 20}
+        known = {"HaxOTeK": 12, "GuoGilla": 9, "S0FIA": 20}
         self.assertEqual(
-            reconcile_names(["KryOGEN", "Kyokilla", "SOFIA"], known),
-            {"KryOGEN": "KryOGeN", "Kyokilla": "KyoKilla", "SOFIA": "S0FIA"},
+            reconcile_names(["HaxOTEK", "Guogilla", "SOFIA"], known),
+            {"HaxOTEK": "HaxOTeK", "Guogilla": "GuoGilla", "SOFIA": "S0FIA"},
         )
 
     def test_stray_backslash_variant(self) -> None:
-        self.assertEqual(reconcile_names(["KryOGE\\N"], {"KryOGeN": 3}), {"KryOGE\\N": "KryOGeN"})
+        self.assertEqual(reconcile_names(["HaxOTE\\K"], {"HaxOTeK": 3}), {"HaxOTE\\K": "HaxOTeK"})
 
     def test_different_players_never_merge(self) -> None:
         known = {"Player1": 5, "Louis153": 4, "Vexx23": 4}
         self.assertEqual(reconcile_names(["Player2", "Louis154", "Vexx"], known), {})
 
     def test_new_player_kept(self) -> None:
-        self.assertEqual(reconcile_names(["Brand New"], {"KryOGeN": 3}), {})
+        self.assertEqual(reconcile_names(["Brand New"], {"HaxOTeK": 3}), {})
 
     def test_most_used_spelling_wins_for_existing_duplicates(self) -> None:
         known = {"MeOW": 30, "MeOw": 2}
@@ -60,14 +60,14 @@ class ReconcileTests(unittest.TestCase):
 
     def test_target_already_on_screenshot_is_not_reused(self) -> None:
         # Both spellings on one screenshot are two players; don't fold one into the other.
-        self.assertEqual(reconcile_names(["KyoKilla", "Kyokilla"], {"KyoKilla": 9}), {})
+        self.assertEqual(reconcile_names(["GuoGilla", "Guogilla"], {"GuoGilla": 9}), {})
 
     def test_two_reads_competing_for_one_target(self) -> None:
-        self.assertEqual(reconcile_names(["kyokilla", "KYOKILLA"], {"KyoKilla": 9}), {})
+        self.assertEqual(reconcile_names(["guogilla", "GUOGILLA"], {"GuoGilla": 9}), {})
 
     def test_lookalike_key(self) -> None:
         self.assertEqual(lookalike_key("S0F1A"), lookalike_key("sofla"))
-        self.assertEqual(lookalike_key("KryOGE\\N"), lookalike_key("KryOGeN"))
+        self.assertEqual(lookalike_key("HaxOTE\\K"), lookalike_key("HaxOTeK"))
         self.assertNotEqual(lookalike_key("Player1"), lookalike_key("Player2"))
 
 
@@ -99,34 +99,34 @@ class SimilarityTests(unittest.TestCase):
 
 
 class MatchNamesTests(unittest.TestCase):
-    KNOWN = {"KyoKilla": 9, "Thunderstrike": 6, "S0FIA": 20, "Player1": 8, "Vexx": 4}
+    KNOWN = {"GuoGilla": 9, "Thunderstrike": 6, "S0FIA": 20, "Player1": 8, "Vexx": 4}
 
     def test_tier1_exact(self) -> None:
-        m = _match(["KyoKilla"], self.KNOWN)["KyoKilla"]
-        self.assertEqual((m.final, m.tier, m.kind), ("KyoKilla", 1, "exact"))
+        m = _match(["GuoGilla"], self.KNOWN)["GuoGilla"]
+        self.assertEqual((m.final, m.tier, m.kind), ("GuoGilla", 1, "exact"))
 
     def test_tier2_alias(self) -> None:
         # The stored name is nothing like the read; only the alias links them.
-        m = _match(["Ky0-K"], self.KNOWN, aliases={lookalike_key("Ky0-K"): "KyoKilla"})["Ky0-K"]
-        self.assertEqual((m.final, m.tier, m.kind), ("KyoKilla", 2, "alias"))
+        m = _match(["Gu0-G"], self.KNOWN, aliases={lookalike_key("Gu0-G"): "GuoGilla"})["Gu0-G"]
+        self.assertEqual((m.final, m.tier, m.kind), ("GuoGilla", 2, "alias"))
         self.assertTrue(m.applied)
 
     def test_tier3_lookalike_matches_reconcile(self) -> None:
-        reads = ["SOFIA", "kyokilla"]
+        reads = ["SOFIA", "guogilla"]
         matches = _match(reads, self.KNOWN)
-        self.assertEqual({r: m.tier for r, m in matches.items()}, {"SOFIA": 3, "kyokilla": 3})
+        self.assertEqual({r: m.tier for r, m in matches.items()}, {"SOFIA": 3, "guogilla": 3})
         self.assertEqual(applied_renames(matches), reconcile_names(reads, self.KNOWN))
 
     def test_tier3_accents_and_letter_symbols(self) -> None:
         self.assertEqual(match_key("Wild Béard"), match_key("Wild Bèard"))
-        self.assertEqual(match_key("KryØGeN"), match_key("kryogen"))
-        self.assertEqual(match_key("ATH£NA"), match_key("Athena"))
-        self.assertNotEqual(lookalike_key("Pedritö"), lookalike_key("Pedrito"))  # unchanged
-        known = {"Wild Bèard": 7, "KryØGeN": 5, "ATH£NA": 4}
-        matches = _match(["Wild Béard", "KRYOGEN", "ATHENA"], known)
+        self.assertEqual(match_key("HaxØTeK"), match_key("haxotek"))
+        self.assertEqual(match_key("SEL£NE"), match_key("Selene"))
+        self.assertNotEqual(lookalike_key("Juanitö"), lookalike_key("Juanito"))  # unchanged
+        known = {"Wild Bèard": 7, "HaxØTeK": 5, "SEL£NE": 4}
+        matches = _match(["Wild Béard", "HAXOTEK", "SELENE"], known)
         self.assertEqual(
             applied_renames(matches),
-            {"Wild Béard": "Wild Bèard", "KRYOGEN": "KryØGeN", "ATHENA": "ATH£NA"},
+            {"Wild Béard": "Wild Bèard", "HAXOTEK": "HaxØTeK", "SELENE": "SEL£NE"},
         )
         self.assertEqual({m.tier for m in matches.values()}, {3})
 
@@ -135,8 +135,8 @@ class MatchNamesTests(unittest.TestCase):
         known = {"KBeezCONC": 20, "kbeezconc": 2}
         m = _match(["KBeezConc"], known)["KBeezConc"]
         self.assertEqual((m.final, m.kind, m.candidate), ("KBeezConc", "suggest", "KBeezCONC"))
-        accents = {"Pedrito": 9, "Pedritö": 2, "Pedritó": 1}
-        self.assertEqual(_match(["Pedritô"], accents)["Pedritô"].kind, "suggest")
+        accents = {"Juanito": 9, "Juanitö": 2, "Juanitó": 1}
+        self.assertEqual(_match(["Juanitô"], accents)["Juanitô"].kind, "suggest")
         # An exact read is still exact.
         self.assertEqual(_match(["kbeezconc"], known)["kbeezconc"].kind, "exact")
 
@@ -212,10 +212,10 @@ class MatchNamesTests(unittest.TestCase):
         self.assertGreaterEqual(m.score, AUTO_MIN)
 
     def test_tier6_suggest_saves_under_read(self) -> None:
-        m = _match(["Kyokila"], self.KNOWN)["Kyokila"]
-        self.assertEqual((m.final, m.tier, m.kind, m.candidate), ("Kyokila", 6, "suggest", "KyoKilla"))
+        m = _match(["Guogila"], self.KNOWN)["Guogila"]
+        self.assertEqual((m.final, m.tier, m.kind, m.candidate), ("Guogila", 6, "suggest", "GuoGilla"))
         self.assertTrue(SUGGEST_MIN <= m.score < AUTO_MIN)
-        self.assertEqual(suggested_names({"Kyokila": m}), {"Kyokila": "KyoKilla"})
+        self.assertEqual(suggested_names({"Guogila": m}), {"Guogila": "GuoGilla"})
 
     def test_tier6_narrow_lead(self) -> None:
         known = {"Thunderstrike": 5, "Thunderstrika": 5}
@@ -282,14 +282,14 @@ class MatchNamesTests(unittest.TestCase):
         )
         self.assertEqual(matches["Thunderstrik"].kind, "new")
         # Case and look-alike matching (tier 3) still apply.
-        aliases = {lookalike_key("kyokilla"): None}
-        self.assertEqual(_match(["kyokilla"], self.KNOWN, aliases=aliases)["kyokilla"].tier, 3)
+        aliases = {lookalike_key("guogilla"): None}
+        self.assertEqual(_match(["guogilla"], self.KNOWN, aliases=aliases)["guogilla"].tier, 3)
 
     def test_continuity_promotes_a_close_suggestion(self) -> None:
-        values = {"Kyokila": {"Power": 48e6}}
-        last = {"KyoKilla": {"Power": 47e6}, "Thunderstrike": {"Power": 10e6}}
-        m = _match(["Kyokila"], self.KNOWN, values=values, last_values=last)["Kyokila"]
-        self.assertEqual((m.final, m.kind), ("KyoKilla", "fuzzy_auto"))
+        values = {"Guogila": {"Power": 48e6}}
+        last = {"GuoGilla": {"Power": 47e6}, "Thunderstrike": {"Power": 10e6}}
+        m = _match(["Guogila"], self.KNOWN, values=values, last_values=last)["Guogila"]
+        self.assertEqual((m.final, m.kind), ("GuoGilla", "fuzzy_auto"))
 
     def test_continuity_demotes_power_jump_and_falling_kills(self) -> None:
         last = {"Thunderstrike": {"Power": 50e6, "Kills": 1_000}}
@@ -312,10 +312,10 @@ class MatchNamesTests(unittest.TestCase):
         self.assertEqual(other["Thunderstrik"].kind, "suggest")  # two players this week
 
     def test_absence_pool_promotes_sole_absent_candidate(self) -> None:
-        known = {"DragonSlayer": 5, "KyoKilla": 9}
+        known = {"DragonSlayer": 5, "GuoGilla": 9}
         values = {"Dragonsla": {"Power": 40e6}}
-        last = {"DragonSlayer": {"Power": 41e6}, "KyoKilla": {"Power": 47e6}}
-        m = _match(["Dragonsla", "KyoKilla"], known, values=values, last_values=last)
+        last = {"DragonSlayer": {"Power": 41e6}, "GuoGilla": {"Power": 47e6}}
+        m = _match(["Dragonsla", "GuoGilla"], known, values=values, last_values=last)
         self.assertEqual((m["Dragonsla"].final, m["Dragonsla"].kind), ("DragonSlayer", "fuzzy_auto"))
         self.assertLess(m["Dragonsla"].score, AUTO_MIN)
 
@@ -382,8 +382,8 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
         await self.db.upsert_metrics(
             "g",
             [
-                (W1, "KryOGeN", "Power", 47_000_000),
-                (W1, "KyoKilla", "Power", 30_000_000),
+                (W1, "HaxOTeK", "Power", 47_000_000),
+                (W1, "GuoGilla", "Power", 30_000_000),
                 (W1, "Thunderstrike", "Power", 20_000_000),
             ],
             channel_id="c",
@@ -403,34 +403,34 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
     async def test_misread_name_saved_under_existing_player(self) -> None:
         summary = await self._ingest(
             _cog(self.db),
-            _result("general", ("KryOGEN", "HQLevel", 21), ("KryOGEN", "Power", 48_800_000)),
+            _result("general", ("HaxOTEK", "HQLevel", 21), ("HaxOTEK", "Power", 48_800_000)),
             kind="general",
         )
-        self.assertIn("🔤 matched `KryOGEN` → `KryOGeN`", summary)
-        self.assertEqual((await self._names())["KryOGeN"], 3)
+        self.assertIn("🔤 matched `HaxOTEK` → `HaxOTeK`", summary)
+        self.assertEqual((await self._names())["HaxOTeK"], 3)
 
     async def test_fuzzy_match_and_suggestion(self) -> None:
         summary = await self._ingest(
             _cog(self.db),
-            _result("power", ("Thunderstrik", "Power", 21e6), ("Kyokila", "Power", 90e6)),
+            _result("power", ("Thunderstrik", "Power", 21e6), ("Guogila", "Power", 90e6)),
         )
         self.assertIn("🔤 matched `Thunderstrik` → `Thunderstrike`", summary)
-        self.assertIn("❓ `Kyokila` may be `KyoKilla`", summary)
+        self.assertIn("❓ `Guogila` may be `GuoGilla`", summary)
         names = await self._names()
-        self.assertEqual((names["Thunderstrike"], names["Kyokila"]), (2, 1))
+        self.assertEqual((names["Thunderstrike"], names["Guogila"]), (2, 1))
 
     async def test_one_to_one_across_the_whole_batch(self) -> None:
-        # Per screenshot, the second image alone would fold "Kyokilla" into
-        # "KyoKilla". Across the batch, "KyoKilla" was read exactly on the
-        # first image, so "Kyokilla" is another player.
+        # Per screenshot, the second image alone would fold "Guogilla" into
+        # "GuoGilla". Across the batch, "GuoGilla" was read exactly on the
+        # first image, so "Guogilla" is another player.
         summary = await self._ingest(
             _cog(self.db),
-            _result("power", ("KyoKilla", "Power", 31e6)),
-            _result("power", ("Kyokilla", "Power", 5e6)),
+            _result("power", ("GuoGilla", "Power", 31e6)),
+            _result("power", ("Guogilla", "Power", 5e6)),
         )
         self.assertNotIn("🔤", summary)
         names = await self._names()
-        self.assertEqual((names["KyoKilla"], names["Kyokilla"]), (2, 1))
+        self.assertEqual((names["GuoGilla"], names["Guogilla"]), (2, 1))
 
     async def test_matches_listed_once_per_batch(self) -> None:
         summary = await self._ingest(
@@ -445,9 +445,9 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
         cog = _cog(self.db, _tiers(self.db, enforced=True))
         summary = await self._ingest(
             cog,
-            _result("power", ("KryOGEN", "Power", 48e6), ("Thunderstrik", "Power", 21e6)),
+            _result("power", ("HaxOTEK", "Power", 48e6), ("Thunderstrik", "Power", 21e6)),
         )
-        self.assertIn("🔤 matched `KryOGEN` → `KryOGeN`", summary)  # reconcile_names
+        self.assertIn("🔤 matched `HaxOTEK` → `HaxOTeK`", summary)  # reconcile_names
         self.assertNotIn("`Thunderstrik` →", summary)
         self.assertIn("🔒 1 more name could have been matched", summary)
         self.assertIn("**Alliance** plan", summary.split("**Per file:**")[0])
@@ -455,7 +455,7 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_free_plan_without_misses_has_no_upsell(self) -> None:
         cog = _cog(self.db, _tiers(self.db, enforced=True))
-        summary = await self._ingest(cog, _result("power", ("KryOGEN", "Power", 48e6)))
+        summary = await self._ingest(cog, _result("power", ("HaxOTEK", "Power", 48e6)))
         self.assertNotIn("🔒", summary)
 
     async def test_paid_plan_and_unenforced_tiers_get_matching(self) -> None:
@@ -473,7 +473,7 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
     async def test_usage_counters(self) -> None:
         await self._ingest(
             _cog(self.db),
-            _result("power", ("Thunderstrik", "Power", 21e6), ("Kyokila", "Power", 90e6)),
+            _result("power", ("Thunderstrik", "Power", 21e6), ("Guogila", "Power", 90e6)),
         )
         usage = await self.db.usage_by_guild("2000-01-01")
         self.assertEqual((usage["g"]["names_auto"], usage["g"]["names_suggested"]), (1, 1))
@@ -483,16 +483,16 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
             "g",
             [
                 ("2026-07-05", "Old", "Power", 1),
-                ("2026-09-20", "KyoKilla", "Power", 29e6),
-                (W2, "KyoKilla", "Power", 99e6),  # this week: excluded
-                (W1, "KyoKilla", "Kills", 5),
+                ("2026-09-20", "GuoGilla", "Power", 29e6),
+                (W2, "GuoGilla", "Power", 99e6),  # this week: excluded
+                (W1, "GuoGilla", "Kills", 5),
             ],
             channel_id="c",
         )
         await self.db.upsert_metrics("g", [(W1, "Elsewhere", "Power", 1)], channel_id="c2")
         last = await self.db.last_metric_values("g", "c", "Power", before_week=W2)
         self.assertEqual(
-            last, {"Old": 1, "KyoKilla": 30e6, "KryOGeN": 47e6, "Thunderstrike": 20e6}
+            last, {"Old": 1, "GuoGilla": 30e6, "HaxOTeK": 47e6, "Thunderstrike": 20e6}
         )
         recent = await self.db.last_metric_values(
             "g", "c", "Power", before_week=W2, since_week="2026-08-09"
@@ -504,19 +504,19 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(
             self.db, "upsert_metrics", side_effect=RuntimeError("disk full")
         ), self.assertLogs("bot.cogs.ingest", "ERROR"):
-            summary = await self._ingest(cog, _result("power", ("KyoKilla", "Power", 31e6)))
+            summary = await self._ingest(cog, _result("power", ("GuoGilla", "Power", 31e6)))
         self.assertIn("❌ 1 failed", summary)
         self.assertIn("**Saving failed**: `disk full`", summary)
 
     async def test_pasted_rows_are_matched(self) -> None:
         cog = _cog(self.db)
         count, notes, _ = await cog._ingest_pasted(
-            "g", "c", "power", "Thunderstrik, 21000000\nKyokila, 90000000", W2
+            "g", "c", "power", "Thunderstrik, 21000000\nGuogila, 90000000", W2
         )
         self.assertEqual(count, 2)
         self.assertEqual(
             notes,
-            ["🔤 matched `Thunderstrik` → `Thunderstrike`", "❓ `Kyokila` may be `KyoKilla`"],
+            ["🔤 matched `Thunderstrik` → `Thunderstrike`", "❓ `Guogila` may be `GuoGilla`"],
         )
         self.assertEqual((await self._names())["Thunderstrike"], 2)
 

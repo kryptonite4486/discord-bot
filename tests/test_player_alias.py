@@ -37,16 +37,16 @@ class _DbCase(unittest.IsolatedAsyncioTestCase):
 
 class AliasDbTests(_DbCase):
     async def test_record_upsert_and_negative(self) -> None:
-        await self.db.record_alias("g", "c", "kyokiia", "KyoKilla", source="admin_rename")
+        await self.db.record_alias("g", "c", "guogiia", "GuoGilla", source="admin_rename")
         await self.db.record_alias("g", "c", "vex", None, source="suggestion_reject")
-        await self.db.record_alias("g", "c2", "kyokiia", "Other", source="admin_rename")
+        await self.db.record_alias("g", "c2", "guogiia", "Other", source="admin_rename")
         self.assertEqual(
-            await self.db.player_aliases("g", "c"), {"kyokiia": "KyoKilla", "vex": None}
+            await self.db.player_aliases("g", "c"), {"guogiia": "GuoGilla", "vex": None}
         )
         # A later answer for the same key replaces the earlier one.
-        await self.db.record_alias("g", "c", "kyokiia", None, source="suggestion_reject")
-        self.assertIsNone((await self.db.player_aliases("g", "c"))["kyokiia"])
-        self.assertEqual(await self.db.player_aliases("g", "c2"), {"kyokiia": "Other"})
+        await self.db.record_alias("g", "c", "guogiia", None, source="suggestion_reject")
+        self.assertIsNone((await self.db.player_aliases("g", "c"))["guogiia"])
+        self.assertEqual(await self.db.player_aliases("g", "c2"), {"guogiia": "Other"})
         self.assertEqual(await self.db.player_aliases("other", "c"), {})
 
     async def test_invalid_source_and_key(self) -> None:
@@ -104,12 +104,12 @@ class RenameHookTests(_DbCase):
         await super().asyncSetUp()
         await self.db.upsert_metrics(
             "10",
-            [(W1, "KyoKilla", "Power", 30e6), (W2, "Kyokila", "Power", 31e6)],
+            [(W1, "GuoGilla", "Power", 30e6), (W2, "Guogila", "Power", 31e6)],
             channel_id="1",
         )
-        await self.db.upsert_metrics("10", [(W2, "Kyokila", "Power", 5e6)], channel_id="2")
+        await self.db.upsert_metrics("10", [(W2, "Guogila", "Power", 5e6)], channel_id="2")
         # An older alias that pointed at the misread spelling.
-        await self.db.record_alias("10", "1", "kyokiiia", "Kyokila", source="suggestion_accept")
+        await self.db.record_alias("10", "1", "guogiiia", "Guogila", source="suggestion_accept")
         self.cog = Admin(SimpleNamespace(db=self.db, backups_enabled=False))  # type: ignore[arg-type]
 
     async def _rename(self, old: str, new: str, *, server: bool = False) -> list[str]:
@@ -119,32 +119,32 @@ class RenameHookTests(_DbCase):
         return inter.sent
 
     async def test_records_alias_and_repoints_in_this_channel(self) -> None:
-        sent = await self._rename("Kyokila", "KyoKilla")
-        self.assertIn("Later uploads that read `Kyokila` will be saved as `KyoKilla`", sent[0])
+        sent = await self._rename("Guogila", "GuoGilla")
+        self.assertIn("Later uploads that read `Guogila` will be saved as `GuoGilla`", sent[0])
         self.assertEqual(
             await self.db.player_aliases("10", "1"),
-            {lookalike_key("Kyokila"): "KyoKilla", "kyokiiia": "KyoKilla"},
+            {lookalike_key("Guogila"): "GuoGilla", "guogiiia": "GuoGilla"},
         )
         self.assertEqual(await self.db.player_aliases("10", "2"), {})
 
     async def test_server_scope_covers_each_channel_with_rows(self) -> None:
-        await self._rename("Kyokila", "KyoKilla", server=True)
+        await self._rename("Guogila", "GuoGilla", server=True)
         self.assertEqual(
-            (await self.db.player_aliases("10", "2")), {lookalike_key("Kyokila"): "KyoKilla"}
+            (await self.db.player_aliases("10", "2")), {lookalike_key("Guogila"): "GuoGilla"}
         )
 
     async def test_stopped_rename_records_nothing(self) -> None:
-        await self.db.upsert_metrics("10", [(W2, "KyoKilla", "Power", 1)], channel_id="1")
-        sent = await self._rename("Kyokila", "KyoKilla")
+        await self.db.upsert_metrics("10", [(W2, "GuoGilla", "Power", 1)], channel_id="1")
+        sent = await self._rename("Guogila", "GuoGilla")
         self.assertIn("Nothing changed", sent[0])
-        self.assertEqual(await self.db.player_aliases("10", "1"), {"kyokiiia": "Kyokila"})
+        self.assertEqual(await self.db.player_aliases("10", "1"), {"guogiiia": "Guogila"})
 
     async def test_alias_failure_does_not_fail_the_rename(self) -> None:
         with patch.object(self.db, "record_alias", side_effect=RuntimeError("x")), self.assertLogs(
             "bot.utils.name_review", "ERROR"
         ):
-            sent = await self._rename("Kyokila", "KyoKilla")
-        self.assertIn("Renamed `Kyokila` → `KyoKilla`", sent[0])
+            sent = await self._rename("Guogila", "GuoGilla")
+        self.assertIn("Renamed `Guogila` → `GuoGilla`", sent[0])
         self.assertNotIn("Later uploads", sent[0])
 
 
@@ -152,7 +152,7 @@ class AliasMatchingTests(_DbCase):
     async def test_rename_then_the_same_misread_matches(self) -> None:
         await self.db.upsert_metrics(
             "10",
-            [(W1, "KyoKilla", "Power", 30e6), (W2, "Kyokila", "Power", 90e6)],
+            [(W1, "GuoGilla", "Power", 30e6), (W2, "Guogila", "Power", 90e6)],
             channel_id="1",
         )
         settings = SimpleNamespace(
@@ -167,7 +167,7 @@ class AliasMatchingTests(_DbCase):
         async def upload(value: float) -> str:
             result = OCRResult(
                 kind="power",
-                metrics=[ExtractedMetric("Kyokila", "Power", value)],
+                metrics=[ExtractedMetric("Guogila", "Power", value)],
                 raw_text="",
                 warnings=[],
             )
@@ -179,16 +179,16 @@ class AliasMatchingTests(_DbCase):
         self.assertNotIn("🔤", await upload(95e6))
         # An admin merges it.
         admin = Admin(SimpleNamespace(db=self.db, backups_enabled=False))  # type: ignore[arg-type]
-        await Admin.rename_player.callback(admin, _interaction(), "Kyokila", "KyoKilla", None, None)
-        # The same misread now lands on KyoKilla through the alias (tier 2).
-        # Without it, the value differing from the one KyoKilla already has
+        await Admin.rename_player.callback(admin, _interaction(), "Guogila", "GuoGilla", None, None)
+        # The same misread now lands on GuoGilla through the alias (tier 2).
+        # Without it, the value differing from the one GuoGilla already has
         # this week would make the fuzzy match only a suggestion.
         summary = await upload(97e6)
-        self.assertIn("🔤 matched `Kyokila` → `KyoKilla`", summary)
-        self.assertEqual(await self.db.player_name_counts("10", "1"), {"KyoKilla": 3})
+        self.assertIn("🔤 matched `Guogila` → `GuoGilla`", summary)
+        self.assertEqual(await self.db.player_name_counts("10", "1"), {"GuoGilla": 3})
         await self.db.conn.execute("DELETE FROM PlayerAlias")
         await self.db.conn.commit()
-        self.assertIn("❓ `Kyokila` may be `KyoKilla`", await upload(99e6))
+        self.assertIn("❓ `Guogila` may be `GuoGilla`", await upload(99e6))
 
 if __name__ == "__main__":
     unittest.main()

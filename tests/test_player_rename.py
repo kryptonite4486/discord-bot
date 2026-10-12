@@ -28,16 +28,16 @@ class RenameTests(unittest.IsolatedAsyncioTestCase):
         await self.db.upsert_metrics(
             "g",
             [
-                (W1, "Overlt", "Power", 100),
-                (W1, "Overlt", "Kills", 10),
-                (W2, "OverIt", "Power", 110),
-                (W2, "Overit", "Kills", 12),
+                (W1, "Holdlt", "Power", 100),
+                (W1, "Holdlt", "Kills", 10),
+                (W2, "HoldIt", "Power", 110),
+                (W2, "Holdit", "Kills", 12),
             ],
             channel_id="c1",
         )
         # Same names elsewhere must only change when the scope includes them.
-        await self.db.upsert_metrics("g", [(W1, "Overlt", "Power", 5)], channel_id="c2")
-        await self.db.upsert_metrics("other", [(W1, "Overlt", "Power", 7)], channel_id="c1")
+        await self.db.upsert_metrics("g", [(W1, "Holdlt", "Power", 5)], channel_id="c2")
+        await self.db.upsert_metrics("other", [(W1, "Holdlt", "Power", 7)], channel_id="c1")
 
     async def asyncTearDown(self) -> None:
         await self.db.close()
@@ -47,65 +47,65 @@ class RenameTests(unittest.IsolatedAsyncioTestCase):
         return await self.db.player_name_counts(guild, channel)
 
     async def test_rename_within_channel(self) -> None:
-        result = await self.db.rename_player("g", "Overlt", "OverIt", channel_id="c1")
+        result = await self.db.rename_player("g", "Holdlt", "HoldIt", channel_id="c1")
         self.assertEqual(result["moved"], 2)
         self.assertEqual(result["conflicts"], [])
-        self.assertEqual(await self._names("g", "c1"), {"OverIt": 3, "Overit": 1})
-        self.assertEqual(await self._names("g", "c2"), {"Overlt": 1})
-        self.assertEqual(await self._names("other", "c1"), {"Overlt": 1})
+        self.assertEqual(await self._names("g", "c1"), {"HoldIt": 3, "Holdit": 1})
+        self.assertEqual(await self._names("g", "c2"), {"Holdlt": 1})
+        self.assertEqual(await self._names("other", "c1"), {"Holdlt": 1})
 
     async def test_rename_server_wide_stays_in_guild(self) -> None:
-        result = await self.db.rename_player("g", "Overlt", "OverIt")
+        result = await self.db.rename_player("g", "Holdlt", "HoldIt")
         self.assertEqual(result["moved"], 3)
-        self.assertEqual(await self._names("g", "c2"), {"OverIt": 1})
-        self.assertEqual(await self._names("other", "c1"), {"Overlt": 1})
+        self.assertEqual(await self._names("g", "c2"), {"HoldIt": 1})
+        self.assertEqual(await self._names("other", "c1"), {"Holdlt": 1})
 
     async def test_conflict_stops_by_default(self) -> None:
-        await self.db.upsert_metrics("g", [(W2, "Overlt", "Power", 999)], channel_id="c1")
-        result = await self.db.rename_player("g", "Overlt", "OverIt", channel_id="c1")
+        await self.db.upsert_metrics("g", [(W2, "Holdlt", "Power", 999)], channel_id="c1")
+        result = await self.db.rename_player("g", "Holdlt", "HoldIt", channel_id="c1")
         self.assertEqual(result["moved"], 0)
         self.assertEqual(len(result["conflicts"]), 1)
         conflict = result["conflicts"][0]
         self.assertEqual((conflict["WeekStart"], conflict["MetricType"]), (W2, "Power"))
-        self.assertEqual(await self._names("g", "c1"), {"Overlt": 3, "OverIt": 1, "Overit": 1})
+        self.assertEqual(await self._names("g", "c1"), {"Holdlt": 3, "HoldIt": 1, "Holdit": 1})
 
     async def test_conflict_keep_target(self) -> None:
-        await self.db.upsert_metrics("g", [(W2, "Overlt", "Power", 999)], channel_id="c1")
+        await self.db.upsert_metrics("g", [(W2, "Holdlt", "Power", 999)], channel_id="c1")
         result = await self.db.rename_player(
-            "g", "Overlt", "OverIt", channel_id="c1", on_conflict="keep_target"
+            "g", "Holdlt", "HoldIt", channel_id="c1", on_conflict="keep_target"
         )
         self.assertEqual((result["dropped"], result["moved"]), (1, 2))
         rows = await self.db.get_week_metrics("g", W2, "Power", channel_id="c1")
-        self.assertEqual([(r["PlayerName"], r["Value"]) for r in rows], [("OverIt", 110.0)])
+        self.assertEqual([(r["PlayerName"], r["Value"]) for r in rows], [("HoldIt", 110.0)])
 
     async def test_conflict_keep_source(self) -> None:
-        await self.db.upsert_metrics("g", [(W2, "Overlt", "Power", 999)], channel_id="c1")
+        await self.db.upsert_metrics("g", [(W2, "Holdlt", "Power", 999)], channel_id="c1")
         result = await self.db.rename_player(
-            "g", "Overlt", "OverIt", channel_id="c1", on_conflict="keep_source"
+            "g", "Holdlt", "HoldIt", channel_id="c1", on_conflict="keep_source"
         )
         self.assertEqual((result["replaced"], result["moved"]), (1, 3))
         rows = await self.db.get_week_metrics("g", W2, "Power", channel_id="c1")
-        self.assertEqual([(r["PlayerName"], r["Value"]) for r in rows], [("OverIt", 999.0)])
+        self.assertEqual([(r["PlayerName"], r["Value"]) for r in rows], [("HoldIt", 999.0)])
 
     async def test_invalid_input(self) -> None:
-        for args in (("Overlt", "Overlt"), ("", "X"), ("X", "  ")):
+        for args in (("Holdlt", "Holdlt"), ("", "X"), ("X", "  ")):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 await self.db.rename_player("g", *args)
 
     async def test_concurrent_upload_cannot_split_a_rename(self) -> None:
         # Interleave uploads with a conflict-resolving rename on the shared connection.
-        await self.db.upsert_metrics("g", [(W2, "Overlt", "Power", 999)], channel_id="c1")
+        await self.db.upsert_metrics("g", [(W2, "Holdlt", "Power", 999)], channel_id="c1")
         uploads = [
             self.db.upsert_metrics("g", [(W1, f"P{n}", "Power", n)], channel_id="c1")
             for n in range(20)
         ]
         await asyncio.gather(
-            self.db.rename_player("g", "Overlt", "OverIt", channel_id="c1", on_conflict="keep_target"),
+            self.db.rename_player("g", "Holdlt", "HoldIt", channel_id="c1", on_conflict="keep_target"),
             *uploads,
         )
         names = await self._names("g", "c1")
-        self.assertNotIn("Overlt", names)
-        self.assertEqual(names["OverIt"], 3)
+        self.assertNotIn("Holdlt", names)
+        self.assertEqual(names["HoldIt"], 3)
         self.assertEqual(sum(1 for n in names if n.startswith("P")), 20)
 
     async def test_variant_report(self) -> None:
@@ -114,7 +114,7 @@ class RenameTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(groups), 1)
         self.assertEqual(
             [(r["PlayerName"], r["Rows"]) for r in groups[0]],
-            [("Overlt", 2), ("OverIt", 1), ("Overit", 1)],
+            [("Holdlt", 2), ("HoldIt", 1), ("Holdit", 1)],
         )
         conflicts = await self.db.name_conflicts(
             "g", [r["PlayerName"] for r in groups[0]], channel_id="c1"
@@ -124,15 +124,15 @@ class RenameTests(unittest.IsolatedAsyncioTestCase):
 
 class ReportTests(unittest.TestCase):
     GROUP = [
-        {"ChannelId": "c1", "PlayerName": "Overlt", "Rows": 7, "FirstWeek": W1, "LastWeek": W2},
-        {"ChannelId": "c1", "PlayerName": "OverIt", "Rows": 2, "FirstWeek": W1, "LastWeek": W2},
+        {"ChannelId": "c1", "PlayerName": "Holdlt", "Rows": 7, "FirstWeek": W1, "LastWeek": W2},
+        {"ChannelId": "c1", "PlayerName": "HoldIt", "Rows": 2, "FirstWeek": W1, "LastWeek": W2},
     ]
 
     def test_report_lists_groups_and_conflicts(self) -> None:
-        clash = {"WeekStart": W2, "MetricType": "Power", "ValuesByName": "Overlt=1, OverIt=2"}
+        clash = {"WeekStart": W2, "MetricType": "Power", "ValuesByName": "Holdlt=1, HoldIt=2"}
         text = format_variant_report([self.GROUP], [[clash]], server_scope=True)
-        self.assertIn("**1.** <#c1> `Overlt` (7 rows, 2026-09-27→2026-10-04) · `OverIt` (2 rows", text)
-        self.assertIn("⚠️ 1 conflict(s): 2026-10-04 Power: Overlt=1, OverIt=2", text)
+        self.assertIn("**1.** <#c1> `Holdlt` (7 rows, 2026-09-27→2026-10-04) · `HoldIt` (2 rows", text)
+        self.assertIn("⚠️ 1 conflict(s): 2026-10-04 Power: Holdlt=1, HoldIt=2", text)
         self.assertIn("/admin rename-player", text)
 
     def test_channel_scope_omits_channel_and_empty_report(self) -> None:

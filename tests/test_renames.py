@@ -94,10 +94,10 @@ class DetectRenamesTests(unittest.TestCase):
     def test_single_fit_is_suggested(self) -> None:
         found = detect_renames(
             {"IceQueen": {"HQLevel": 24, "Power": 57.2e6}},
-            [_cand("KyoKilla", HQLevel=24, Power=56.1e6), _cand("Small", HQLevel=15, Power=6e6)],
+            [_cand("GuoGilla", HQLevel=24, Power=56.1e6), _cand("Small", HQLevel=15, Power=6e6)],
         )
         (s,) = found.values()
-        self.assertEqual((s.new, s.old), ("IceQueen", "KyoKilla"))
+        self.assertEqual((s.new, s.old), ("IceQueen", "GuoGilla"))
         self.assertGreater(s.score, 0.9)
 
     def test_two_candidates_for_one_read_is_ambiguous(self) -> None:
@@ -244,17 +244,17 @@ class IngestRenameTests(_DbCase):
         await self.db.upsert_metrics(
             G,
             [
-                (W0, "KyoKilla", "HQLevel", 24),
-                (W0, "KyoKilla", "Power", 55e6),
-                (W1, "KyoKilla", "HQLevel", 24),
-                (W1, "KyoKilla", "Power", 56.1e6),
+                (W0, "GuoGilla", "HQLevel", 24),
+                (W0, "GuoGilla", "Power", 55e6),
+                (W1, "GuoGilla", "HQLevel", 24),
+                (W1, "GuoGilla", "Power", 56.1e6),
                 (W1, "SteadyA", "HQLevel", 26),
                 (W1, "SteadyA", "Power", 81.5e6),
             ],
             channel_id=C,
         )
         # An older alias for the old name, to be repointed on the merge.
-        await self.db.record_alias(G, C, "kyokiiia", "KyoKilla", source="admin_rename")
+        await self.db.record_alias(G, C, "guogiiia", "GuoGilla", source="admin_rename")
 
     async def _upload(self, cog: Ingest, *rows, kind="general", uploader=UPLOADER) -> str:
         image = ImageSource(key="k", filename="s.png", data=b"")
@@ -273,17 +273,17 @@ class IngestRenameTests(_DbCase):
     async def test_rename_is_suggested_and_stored(self) -> None:
         summary = await self._card_upload()
         self.assertIsInstance(summary, IngestReport)
-        self.assertIn("🔁 `IceQueen` may be `KyoKilla` renamed", summary)
+        self.assertIn("🔁 `IceQueen` may be `GuoGilla` renamed", summary)
         (s,) = summary.suggestions
         self.assertEqual(
             (s["ReadName"], s["SuggestedName"], s["Kind"], s["UploaderId"], s["WeekStart"]),
-            ("IceQueen", "KyoKilla", "rename", str(UPLOADER), W2),
+            ("IceQueen", "GuoGilla", "rename", str(UPLOADER), W2),
         )
         self.assertGreater(s["Score"], 0.9)
         # Never applied: the rows stay under the new name, history untouched.
         names = await self.db.player_name_counts(G, C)
-        self.assertEqual((names["IceQueen"], names["KyoKilla"]), (2, 4))
-        self.assertEqual(nr.answer_labels(s)[0], "Renamed — merge history: KyoKilla → IceQueen")
+        self.assertEqual((names["IceQueen"], names["GuoGilla"]), (2, 4))
+        self.assertEqual(nr.answer_labels(s)[0], "Renamed — merge history: GuoGilla → IceQueen")
 
     async def test_accepting_merges_old_into_new_end_to_end(self) -> None:
         summary = await self._card_upload()
@@ -300,18 +300,18 @@ class IngestRenameTests(_DbCase):
         await item.callback(inter)  # type: ignore[arg-type]
         self.assertEqual((await self.db.get_name_suggestion(s["SuggestionId"]))["Status"], "accepted")
         names = await self.db.player_name_counts(G, C)
-        self.assertNotIn("KyoKilla", names)
+        self.assertNotIn("GuoGilla", names)
         self.assertEqual(names["IceQueen"], 6)
         aliases = await self.db.player_aliases(G, C)
-        self.assertEqual(aliases[lookalike_key("KyoKilla")], "IceQueen")
-        self.assertEqual(aliases["kyokiiia"], "IceQueen")  # repointed
+        self.assertEqual(aliases[lookalike_key("GuoGilla")], "IceQueen")
+        self.assertEqual(aliases["guogiiia"], "IceQueen")  # repointed
         async with self.db.conn.execute(
-            "SELECT Source FROM PlayerAlias WHERE AliasKey = ?", (lookalike_key("KyoKilla"),)
+            "SELECT Source FROM PlayerAlias WHERE AliasKey = ?", (lookalike_key("GuoGilla"),)
         ) as cur:
             self.assertEqual((await cur.fetchone())["Source"], "rename")
         # A late upload of an old screenshot lands on the new name (tier 2).
-        late = await self._upload(_cog(self.db), ("KyoKilla", "Power", 56e6), kind="power")
-        self.assertIn("🔤 matched `KyoKilla` → `IceQueen`", late)
+        late = await self._upload(_cog(self.db), ("GuoGilla", "Power", 56e6), kind="power")
+        self.assertIn("🔤 matched `GuoGilla` → `IceQueen`", late)
 
     async def test_different_player_is_not_offered_again(self) -> None:
         summary = await self._card_upload()
@@ -320,7 +320,7 @@ class IngestRenameTests(_DbCase):
         await nr.answer_suggestion(inter, s["SuggestionId"], "no")  # type: ignore[arg-type]
         self.assertEqual((await self.db.get_name_suggestion(s["SuggestionId"]))["Status"], "rejected")
         self.assertEqual(
-            await self.db.rejected_aliases(G, C), {lookalike_key("IceQueen"): {"KyoKilla"}}
+            await self.db.rejected_aliases(G, C), {lookalike_key("IceQueen"): {"GuoGilla"}}
         )
         # IceQueen is stored now, so delete it to replay the same upload as new.
         await self.db.conn.execute("DELETE FROM WeeklyMetrics WHERE PlayerName = 'IceQueen'")
@@ -334,11 +334,11 @@ class IngestRenameTests(_DbCase):
             G, C, "general", "IceQueen, 24, 57200000", W2, uploader_id=UPLOADER
         )
         self.assertEqual(count, 2)
-        self.assertIn("🔁 `IceQueen` may be `KyoKilla` renamed", notes)
-        self.assertEqual([(s["Kind"], s["SuggestedName"]) for s in suggestions], [("rename", "KyoKilla")])
+        self.assertIn("🔁 `IceQueen` may be `GuoGilla` renamed", notes)
+        self.assertEqual([(s["Kind"], s["SuggestedName"]) for s in suggestions], [("rename", "GuoGilla")])
 
     async def test_candidate_present_this_week_is_not_offered(self) -> None:
-        await self.db.upsert_metrics(G, [(W2, "KyoKilla", "Power", 57e6)], channel_id=C)
+        await self.db.upsert_metrics(G, [(W2, "GuoGilla", "Power", 57e6)], channel_id=C)
         summary = await self._card_upload()
         self.assertNotIn("🔁", summary)
 
@@ -351,7 +351,7 @@ class IngestRenameTests(_DbCase):
 
     async def test_unenforced_tiers_get_it(self) -> None:
         summary = await self._card_upload(_cog(self.db, Tiers(self.db, enforced=False)))
-        self.assertIn("🔁 `IceQueen` may be `KyoKilla` renamed", summary)
+        self.assertIn("🔁 `IceQueen` may be `GuoGilla` renamed", summary)
 
     async def test_detection_failure_saves_as_read(self) -> None:
         with patch.object(

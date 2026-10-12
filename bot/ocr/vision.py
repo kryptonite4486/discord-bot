@@ -24,8 +24,8 @@ from bot.utils.parsing import parse_numeric_value
 log = logging.getLogger(__name__)
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
-# A backslash JSON doesn't allow (e.g. the model reading "KryOGeN" as
-# "KryOGE\N"). Such backslashes are misread symbols, not escapes.
+# A backslash JSON doesn't allow (e.g. the model reading "HaxOTeK" as
+# "HaxOTE\K"). Such backslashes are misread symbols, not escapes.
 _INVALID_ESCAPE_RE = re.compile(r'\\(?!["\\/bfnrt]|u[0-9a-fA-F]{4})')
 
 # A full screenshot's JSON is ~100-350 tokens. The cap stops runaway

@@ -1,8 +1,8 @@
 """Match OCR-read player names to players already stored in a channel.
 
-The vision model sometimes misreads a name's capitalisation (``Kyokilla`` for
-``KyoKilla``), swaps look-alike characters (``S0FIA``/``SOFIA``) or invents a
-stray symbol (``KryOGE\\N`` for ``KryOGeN``). Saving those as-is splits one
+The vision model sometimes misreads a name's capitalisation (``Guogilla`` for
+``GuoGilla``), swaps look-alike characters (``S0FIA``/``SOFIA``) or invents a
+stray symbol (``HaxOTE\\K`` for ``HaxOTeK``). Saving those as-is splits one
 player's history across several names.
 
 Two matchers live here:
@@ -130,8 +130,8 @@ CONFUSION_COST = 0.5
 # AUTO_LEAD of a best match that clears SUGGEST_MIN, even with the bonus.
 _RUNNER_UP_FLOOR = SUGGEST_MIN - AUTO_LEAD - CONTINUITY_BONUS
 
-# Symbols the game font draws like a letter, folded by match_key: "KryØGeN"
-# is "KryOGeN" and "ATH£NA" is "ATHENA" (the pound sign's loop and bar read
+# Symbols the game font draws like a letter, folded by match_key: "HaxØTeK"
+# is "HaxOTeK" and "SEL£NE" is "SELENE" (the pound sign's loop and bar read
 # as an E's spine and arms).
 _SYMBOL_LETTERS = str.maketrans({"ø": "o", "Ø": "o", "£": "e"})
 
@@ -203,8 +203,8 @@ def _ocr_distance(a: str, b: str) -> float:
 
 def match_key(name: str) -> str:
     """The auto_names matcher's comparison key: lookalike_key with accents
-    dropped and letter-like symbols folded, so ``Pedritö``, ``Pedritó`` and
-    ``Pedrito`` (or ``Wild Béard`` and ``Wild Bèard``) compare equal; the
+    dropped and letter-like symbols folded, so ``Juanitö``, ``Juanitó`` and
+    ``Juanito`` (or ``Wild Béard`` and ``Wild Bèard``) compare equal; the
     model reads accents unreliably. Kept apart from lookalike_key, whose
     groups reconcile_names and /admin duplicates already rely on."""
     decomposed = unicodedata.normalize("NFKD", name.translate(_SYMBOL_LETTERS))
