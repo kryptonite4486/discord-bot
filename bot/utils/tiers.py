@@ -30,7 +30,7 @@ FEATURE_NAMES = {
     "zip_batch": "`/ingest zip` and `/ingest batch`",
     "advanced_reports": "`/report player`, `/report trend` and `/report growth`",
     "name_tools": "`/admin duplicates` and `/admin rename-player`",
-    "auto_names": "automatic matching of misread player names",
+    "auto_names": "automatic matching of misread player names and `/admin name-review`",
     "multi_channel_reports": "reports covering more than one channel",
     "clean_charts": "charts without the Free-plan watermark",
     "export": "CSV and JSON exports (`/data export`)",

@@ -469,7 +469,7 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_pasted_rows_are_matched(self) -> None:
         cog = _cog(self.db)
-        count, notes = await cog._ingest_pasted(
+        count, notes, _ = await cog._ingest_pasted(
             "g", "c", "power", "Thunderstrik, 21000000\nKyokila, 90000000", W2
         )
         self.assertEqual(count, 2)
@@ -481,7 +481,7 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_pasted_rows_on_free_plan(self) -> None:
         cog = _cog(self.db, _tiers(self.db, enforced=True))
-        count, notes = await cog._ingest_pasted("g", "c", "power", "Thunderstrik, 21000000", W2)
+        count, notes, _ = await cog._ingest_pasted("g", "c", "power", "Thunderstrik, 21000000", W2)
         self.assertEqual(count, 1)
         self.assertEqual(len(notes), 1)
         self.assertTrue(notes[0].startswith("🔒 1 more name"))

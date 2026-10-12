@@ -23,6 +23,7 @@ from bot.utils.tiers import FREE, FULL, MID, TierStatus, command_features  # noq
 ALLIANCE_ONLY = {
     "report player", "report trend", "report growth",
     "ingest zip", "ingest batch", "admin duplicates", "admin rename-player",
+    "admin name-review",
 }
 
 
@@ -59,6 +60,7 @@ class MappingTests(unittest.TestCase):
         self.assertEqual(set(gates), ALLIANCE_ONLY)
         self.assertEqual(gates["ingest zip"], "zip_batch")
         self.assertEqual(gates["admin duplicates"], "name_tools")
+        self.assertEqual(gates["admin name-review"], "auto_names")
 
     def test_every_gated_command_has_a_help_line(self) -> None:
         # Fails if a command gets requires_feature but /help doesn't list it,

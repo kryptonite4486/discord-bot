@@ -12,7 +12,7 @@ from discord.ext import commands
 from bot import __version__
 from bot.config import Settings
 from bot.db import Database
-from bot.utils import emojis, setup_logging
+from bot.utils import emojis, name_review, setup_logging
 from bot.utils.channel_rules import enforce_channel_rules
 from bot.utils.command_sync import sync_commands
 from bot.utils.guild import reject_dm_interaction
@@ -117,6 +117,9 @@ class LastZAssistant(commands.Bot):
         for ext in COGS:
             await self.load_extension(ext)
             log.info("Loaded extension %s", ext)
+        # Name-suggestion buttons are routed by custom_id, so the ones on
+        # messages sent before a restart keep working.
+        self.add_dynamic_items(*name_review.DYNAMIC_ITEMS)
 
     async def on_ready(self) -> None:
         user = self.user

@@ -33,6 +33,7 @@ from bot.utils.guild import (
     guild_id_from_interaction,
 )
 from bot.utils.fair_queue import FairQueue
+from bot.utils.name_review import MAX_SUGGESTION_ROWS, suggestion_view
 from bot.utils.names import (
     applied_renames,
     match_names,
@@ -126,6 +127,7 @@ class NameResolution:
 
     renames: dict[str, str] = field(default_factory=dict)  # read -> stored name
     suggestions: dict[str, str] = field(default_factory=dict)  # read -> stored name to confirm
+    scores: dict[str, float] = field(default_factory=dict)  # read -> suggestion's score
     # Free plan (shadow mode): reads the auto_names matcher would have matched.
     missed: int = 0
 
@@ -153,6 +155,37 @@ class NameResolution:
             f"🔒 {n} more name{'s' if n != 1 else ''} could have been matched to "
             f"stored players automatically on the **{plan}** plan. See `/premium`."
         )
+
+
+class IngestReport(str):
+    """An ingest summary (a plain str to everything that reads it), carrying
+    the NameSuggestion rows stored for it, so the reply can attach their
+    answer buttons."""
+
+    suggestions: tuple[dict, ...] = ()
+
+    def __new__(cls, text: str, suggestions: Iterable[dict] = ()) -> "IngestReport":
+        report = super().__new__(cls, text)
+        report.suggestions = tuple(suggestions)
+        return report
+
+
+def suggestion_notes(suggestions: Sequence[dict]) -> list[str]:
+    """Lines above the answer buttons in an ingest reply."""
+    if not suggestions:
+        return []
+    shown = min(len(suggestions), MAX_SUGGESTION_ROWS)
+    lines = [
+        f"❓ **{len(suggestions)}** possible name match(es) to confirm"
+        + (" below" if shown == len(suggestions) else f"; the first {shown} are below")
+        + ". The uploader or a server admin can answer; until then the rows "
+        "stay under the name as read."
+    ]
+    if len(suggestions) > shown:
+        lines.append(
+            f"…and **{len(suggestions) - shown}** more: answer them with `/admin name-review`."
+        )
+    return lines
 
 
 class Ingest(commands.Cog):
@@ -595,9 +628,10 @@ class Ingest(commands.Cog):
 
         sources, notes = await self._load_sources(images)
         summary = await self._process_attachments(
-            sources, kind, week_start, guild_id, channel_id, notes=notes
+            sources, kind, week_start, guild_id, channel_id, notes=notes,
+            uploader_id=interaction.user.id,
         )
-        await self._send_long_followup(interaction, summary, ephemeral=True)
+        await self._reply_with_suggestions(interaction, summary)
 
     @ingest.command(
         name="zip",
@@ -679,6 +713,7 @@ class Ingest(commands.Cog):
             channel_id,
             progress=self._progress_editor(status, label) if status else None,
             notes=notes,
+            uploader_id=interaction.user.id,
         )
         if status is not None:
             short = _summary_head(summary)
@@ -686,7 +721,7 @@ class Ingest(commands.Cog):
                 await status.edit(content=f"{label}\n{short}"[:1900])
             except discord.HTTPException:
                 pass
-        await self._send_long_followup(interaction, summary, ephemeral=True)
+        await self._reply_with_suggestions(interaction, summary)
 
     @ingest.command(
         name="batch",
@@ -889,6 +924,7 @@ class Ingest(commands.Cog):
             channel_id,
             progress=self._progress_editor(status, label) if status else None,
             notes=notes,
+            uploader_id=interaction.user.id,
         )
         if status is not None:
             short = _summary_head(summary)
@@ -896,7 +932,7 @@ class Ingest(commands.Cog):
                 await status.edit(content=f"{label}\n{short}"[:1900])
             except discord.HTTPException:
                 pass
-        await self._send_long_followup(interaction, summary, ephemeral=True)
+        await self._reply_with_suggestions(interaction, summary)
 
     @ingest.command(name="text", description="Ingest pasted CSV/text rows")
     @app_commands.describe(
@@ -919,8 +955,9 @@ class Ingest(commands.Cog):
         channel_id = channel_id_from_interaction(interaction)
         week_start = await self._default_week(week, guild_id)
         try:
-            count, notes = await self._ingest_pasted(
-                guild_id, channel_id, dataset.value, data, week_start
+            count, notes, suggestions = await self._ingest_pasted(
+                guild_id, channel_id, dataset.value, data, week_start,
+                uploader_id=interaction.user.id,
             )
         except Exception as exc:
             log.exception("Text ingest failed")
@@ -929,7 +966,7 @@ class Ingest(commands.Cog):
         text = "\n".join(
             [f"Ingested **{count}** metric row(s) for `{week_start}` ({dataset.value}).", *notes]
         )
-        await self._send_long_followup(interaction, text, ephemeral=True)
+        await self._reply_with_suggestions(interaction, IngestReport(text, suggestions))
 
     async def _ingest_pasted(
         self,
@@ -938,8 +975,11 @@ class Ingest(commands.Cog):
         dataset: str,
         data: str,
         week_start: str,
-    ) -> tuple[int, list[str]]:
-        """Save pasted rows; return (rows saved, 🔤/❓/🔒 name-matching lines).
+        *,
+        uploader_id: int | None = None,
+    ) -> tuple[int, list[str], list[dict]]:
+        """Save pasted rows; return (rows saved, 🔤/❓/🔒 name-matching lines,
+        the name suggestions stored for them).
 
         Pasted names go through the same matching as screenshots: typed
         names have typos too.
@@ -983,7 +1023,10 @@ class Ingest(commands.Cog):
         notes = resolution.alerts_for(reads, set())
         if upsell := resolution.upsell_line():
             notes.append(upsell)
-        return count, notes
+        suggestions = await self._store_suggestions(
+            guild_id, channel_id, week_start, resolution, uploader_id
+        )
+        return count, notes, suggestions
 
     async def _process_attachments(
         self,
@@ -995,7 +1038,10 @@ class Ingest(commands.Cog):
         *,
         progress: ProgressCallback | None = None,
         notes: Sequence[str] = (),
+        uploader_id: int | None = None,
     ) -> str:
+        """OCR and save a batch; the summary is an IngestReport carrying the
+        name suggestions stored for it (by ``uploader_id``)."""
         if not images:
             return "No images to process."
 
@@ -1026,6 +1072,7 @@ class Ingest(commands.Cog):
             return await self._run_ocr_batch(
                 images, kind, week_start, guild_id, channel_id,
                 progress=progress, notes=notes, truncated=truncated,
+                uploader_id=uploader_id,
             )
         finally:
             if tiers is not None:
@@ -1042,6 +1089,7 @@ class Ingest(commands.Cog):
         progress: ProgressCallback | None,
         notes: Sequence[str],
         truncated: str,
+        uploader_id: int | None = None,
     ) -> str:
         """OCR every image, match names across the whole batch, then save.
 
@@ -1187,13 +1235,20 @@ class Ingest(commands.Cog):
         upsell = resolution.upsell_line()
         file_rollups = "\n".join(per_file)
         note_lines = [f"⚠️ {n}" for n in notes]
-        return "\n".join(
-            header
-            + [summary_line, *retry_lines, truncated, *note_lines]
-            + ([upsell] if upsell else [])
-            + ["", "**Per file:**", file_rollups, ""]
-            + sections
-        ).strip()
+        # After saving: a suggestion needs both names to have rows.
+        suggestions = await self._store_suggestions(
+            guild_id, channel_id, week_start, resolution, uploader_id
+        )
+        return IngestReport(
+            "\n".join(
+                header
+                + [summary_line, *retry_lines, truncated, *note_lines]
+                + ([upsell] if upsell else [])
+                + ["", "**Per file:**", file_rollups, ""]
+                + sections
+            ).strip(),
+            suggestions,
+        )
 
     async def _auto_names(self, guild_id: str) -> bool:
         """Whether this server gets the auto_names matcher (always, while
@@ -1255,11 +1310,13 @@ class Ingest(commands.Cog):
             ):
                 week_values.setdefault(row["PlayerName"], {})[metric] = float(row["Value"])
         aliases = await self._name_aliases(guild_id, channel_id)
+        rejected = await db.rejected_aliases(guild_id, channel_id)
         matches = await asyncio.to_thread(
             match_names,
             reads,
             known,
             aliases=aliases,
+            rejected=rejected,
             model_matches=model_matches,
             values=values,
             last_values=last_values,
@@ -1267,8 +1324,11 @@ class Ingest(commands.Cog):
         )
 
         if premium:
+            suggestions = suggested_names(matches)
             resolution = NameResolution(
-                renames=applied_renames(matches), suggestions=suggested_names(matches)
+                renames=applied_renames(matches),
+                suggestions=suggestions,
+                scores={read: matches[read].score for read in suggestions},
             )
         else:
             missed = sum(
@@ -1301,6 +1361,61 @@ class Ingest(commands.Cog):
         except Exception:
             log.exception("Failed to record name-matching usage for guild %s", guild_id)
         return resolution
+
+    async def _store_suggestions(
+        self,
+        guild_id: str,
+        channel_id: str,
+        week_start: str,
+        resolution: NameResolution,
+        uploader_id: int | None,
+    ) -> list[dict]:
+        """Store the batch's suggestions as NameSuggestion rows (an open one
+        for the same pair is reused) and return them. Never raises: without
+        them the reply still shows the ❓ lines, just no buttons."""
+        stored: list[dict] = []
+        for read, suggested in resolution.suggestions.items():
+            try:
+                row, _ = await self.bot.db.create_name_suggestion(
+                    guild_id,
+                    channel_id,
+                    read,
+                    suggested,
+                    kind="misread",
+                    score=resolution.scores.get(read),
+                    week_start=week_start,
+                    uploader_id=uploader_id,
+                )
+            except Exception:
+                log.exception("Storing name suggestion %r -> %r failed", read, suggested)
+                continue
+            stored.append(row)
+        return stored
+
+    async def _reply_with_suggestions(
+        self, interaction: discord.Interaction, summary: str
+    ) -> None:
+        """Send an ingest summary, with answer buttons for its name suggestions
+        on the last message, and remember which message carries them."""
+        suggestions = list(getattr(summary, "suggestions", ()))
+        if not suggestions:
+            await self._send_long_followup(interaction, summary, ephemeral=True)
+            return
+        text = "\n".join([summary, "", *suggestion_notes(suggestions)])
+        message = await self._send_long_followup(
+            interaction, text, ephemeral=True, view=suggestion_view(suggestions)
+        )
+        if message is None:
+            return
+        channel = getattr(message, "channel", None)
+        try:
+            await self.bot.db.set_name_suggestion_message(
+                [s["SuggestionId"] for s in suggestions[:MAX_SUGGESTION_ROWS]],
+                message.id,
+                getattr(channel, "id", None) or interaction.channel_id,
+            )
+        except Exception:
+            log.exception("Recording the name-suggestion message failed")
 
     async def _record_usage(
         self,
@@ -1335,7 +1450,10 @@ class Ingest(commands.Cog):
         text: str,
         *,
         ephemeral: bool = True,
-    ) -> None:
+        view: discord.ui.View | None = None,
+    ) -> discord.Message | None:
+        """Send ``text`` in as many messages as it needs; ``view`` goes on the
+        last one, which is returned (None if nothing was sent with it)."""
         limit = 1900
         # Interaction follow-ups stop working 15 minutes after the command; long
         # batches fall back to plain channel messages addressed to the user.
@@ -1343,17 +1461,16 @@ class Ingest(commands.Cog):
         if fallback is not None and hasattr(fallback, "send"):
             text = f"{interaction.user.mention} — your OCR results:\n{text}"
 
-        async def send(chunk: str) -> None:
+        async def send(chunk: str, last: bool = False) -> discord.Message | None:
+            extra = {"view": view} if last and view is not None else {}
             if fallback is not None and hasattr(fallback, "send"):
-                await fallback.send(  # type: ignore[union-attr]
-                    chunk, allowed_mentions=discord.AllowedMentions(users=True)
+                return await fallback.send(  # type: ignore[union-attr]
+                    chunk, allowed_mentions=discord.AllowedMentions(users=True), **extra
                 )
-            else:
-                await interaction.followup.send(chunk, ephemeral=ephemeral)
+            return await interaction.followup.send(chunk, ephemeral=ephemeral, **extra)
 
         if len(text) <= limit:
-            await send(text)
-            return
+            return await send(text, last=True)
         chunks: list[str] = []
         buf: list[str] = []
         size = 0
@@ -1366,10 +1483,20 @@ class Ingest(commands.Cog):
             size += len(line)
         if buf:
             chunks.append("".join(buf))
-        for chunk in chunks[:8]:
-            await send(chunk)
-        if len(chunks) > 8:
+        if len(chunks) > 8 and view is None:
+            for chunk in chunks[:8]:
+                await send(chunk)
             await send(f"_…truncated {len(chunks) - 8} more chunk(s)._")
+            return None
+        if len(chunks) > 8:
+            # Keep the end (the buttons and their notes) when truncating.
+            for chunk in chunks[:7]:
+                await send(chunk)
+            await send(f"_…truncated {len(chunks) - 8} more chunk(s)._")
+            return await send(chunks[-1], last=True)
+        for chunk in chunks[:-1]:
+            await send(chunk)
+        return await send(chunks[-1], last=True)
 
     async def _ocr_attachment(self, source: ImageSource, kind: str) -> OCRResult:
         """Read one screenshot with the vision model (nothing is saved)."""
