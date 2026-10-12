@@ -29,12 +29,25 @@ wrong, or named a roster member who isn't on the screenshot. Its replies
 live in their own cache, ``samples/ocr_cache/roster/`` (``--record`` fills
 it; ``--live`` runs fresh).
 
+``--decoys-only`` drops from the roster each true name that a decoy shares
+a match key with (``KBeezCONC`` beside the decoy ``kbeezconc``), so the
+true player reads as new and only the decoy can catch it. Merging onto the
+decoy is a false merge; the scored matcher must turn it into a suggestion
+when the decoy's stored values disagree.
+
+``--renames`` scores in-game rename detection (plan Part 4,
+``bot/utils/renames.py``) on ``tests/fixtures/name_renames.json`` instead:
+true renames suggested, near misses suggested (target 0), and chains,
+which the upload-time detector leaves to the bulk clean-up.
+
     .venv/bin/python scripts/eval_names.py
     .venv/bin/python scripts/eval_names.py --cache samples/ocr_cache/synthetic
     .venv/bin/python scripts/eval_names.py --matcher mypkg.module:match_names
     .venv/bin/python scripts/eval_names.py --record
     .venv/bin/python scripts/eval_names.py --live --env ../../.env
     .venv/bin/python scripts/eval_names.py --roster-hints --record
+    .venv/bin/python scripts/eval_names.py --matcher scored --decoys-only
+    .venv/bin/python scripts/eval_names.py --renames
 
 Matchers take a ``MatchRequest`` and return ``{read_name: outcome}``; see
 ``normalize_outcome`` for the accepted outcome shapes. Add a new one to
@@ -52,7 +65,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -60,13 +73,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from bot.utils.names import lookalike_key, match_names, reconcile_names  # noqa: E402
+from bot.utils.names import lookalike_key, match_key, match_names, reconcile_names  # noqa: E402
+from bot.utils.renames import RENAME_WEEKS, RenameCandidate, detect_renames  # noqa: E402
 
 SAMPLES_DIR = ROOT / "samples"
 ROSTER_PATH = SAMPLES_DIR / "roster.json"
 CACHE_DIR = SAMPLES_DIR / "ocr_cache"
 SYNTHETIC_CACHE_DIR = CACHE_DIR / "synthetic"
 ROSTER_CACHE_DIR = CACHE_DIR / "roster"
+RENAME_FIXTURES = ROOT / "tests" / "fixtures" / "name_renames.json"
 
 # Truth "kind" -> the metric each truth value is stored as (member cards
 # carry two: HQLevel and Power, or just ArenaPower for arena).
@@ -145,6 +160,20 @@ class Roster:
             left_out=list(data.get("left_out", [])),
             decoys={d["name"]: d["looks_like"] for d in data.get("decoys", [])},
             last_values=data.get("last_values", {}),
+        )
+
+    def decoys_only(self) -> Roster:
+        """This roster without each true name that a decoy shares a match key
+        with (case or look-alike decoys): those players read as new, and only
+        the decoy is there to be wrongly merged into."""
+        dropped = {
+            like for decoy, like in self.decoys.items() if match_key(decoy) == match_key(like)
+        }
+        return Roster(
+            players={n: c for n, c in self.players.items() if n not in dropped},
+            left_out=[*self.left_out, *sorted(dropped)],
+            decoys=self.decoys,
+            last_values={n: v for n, v in self.last_values.items() if n not in dropped},
         )
 
 
@@ -700,6 +729,117 @@ def print_report(reports: list[SampleReport], *, verbose: bool) -> Summary:
 
 
 # --------------------------------------------------------------------------
+# Rename detection (--renames)
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class RenameCaseResult:
+    id: str
+    mode: str
+    expected: set[tuple[str, str]]  # (old, new)
+    suggested: set[tuple[str, str]]
+
+    @property
+    def verdict(self) -> str:
+        if self.mode == "bulk":
+            # Upload-time detection leaves chains to the bulk clean-up (plan
+            # step 6); anything it does suggest must still be right.
+            if not self.suggested:
+                return "left alone"
+            return "partial" if self.suggested <= self.expected else "WRONG"
+        if self.suggested == self.expected:
+            return "ok"
+        if self.suggested - self.expected:
+            return "WRONG"
+        return "missed"
+
+
+def rename_case(case: Mapping[str, Any]) -> RenameCaseResult:
+    """Run one fixture case the way ingest does: the current week is the
+    batch, earlier weeks are stored; the matcher runs first and its new
+    players (tier 7) go to the rename detector, with the channel's players
+    missing from this week as candidates (Database.rename_candidates)."""
+    current = case["current_week"]
+    weeks: Mapping[str, Mapping[str, Mapping[str, float]]] = case["weeks"]
+    batch = weeks[current]
+    stored_weeks = sorted(w for w in weeks if w < current)
+    counts: Counter[str] = Counter()
+    last_values: dict[str, dict[str, float]] = {}
+    for week in stored_weeks:
+        for name, values in weeks[week].items():
+            counts[name] += len(values)
+            last_values.setdefault(name, {}).update(values)
+    matches = match_names(list(batch), dict(counts), values=batch, last_values=last_values)
+    new_reads = {read: batch[read] for read, m in matches.items() if m.kind == "new"}
+    claimed = {m.final for m in matches.values()} | {
+        m.candidate for m in matches.values() if m.kind == "suggest" and m.candidate
+    }
+    since = (date.fromisoformat(current) - timedelta(weeks=RENAME_WEEKS)).isoformat()
+    window: dict[str, dict[str, float]] = {}
+    last_seen: dict[str, str] = {}
+    for week in stored_weeks:
+        if week < since:
+            continue
+        for name, values in weeks[week].items():
+            window.setdefault(name, {}).update(values)
+            last_seen[name] = week
+    candidates = [
+        RenameCandidate(name, last_seen[name], values)
+        for name, values in window.items()
+        if name not in claimed
+    ]
+    found = detect_renames(new_reads, candidates)
+    return RenameCaseResult(
+        case["id"],
+        case.get("mode", "ingest"),
+        {(e["old"], e["new"]) for e in case["expected"]},
+        {(s.old, s.new) for s in found.values()},
+    )
+
+
+def evaluate_renames(path: Path = RENAME_FIXTURES) -> list[RenameCaseResult]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return [rename_case(case) for case in data["cases"]]
+
+
+def rename_totals(results: Iterable[RenameCaseResult]) -> dict[str, int]:
+    results = list(results)
+    ingest = [r for r in results if r.mode != "bulk"]
+    renames = [r for r in ingest if r.expected]
+    near = [r for r in ingest if not r.expected]
+    return {
+        "renames": len(renames),
+        "renames_found": sum(r.verdict == "ok" for r in renames),
+        "near_misses": len(near),
+        "near_misses_suggested": sum(bool(r.suggested) for r in near),
+        "wrong": sum(r.verdict == "WRONG" for r in results),
+        "chains": len(results) - len(ingest),
+        "chains_left_alone": sum(r.verdict == "left alone" for r in results),
+    }
+
+
+def print_rename_report(results: list[RenameCaseResult]) -> dict[str, int]:
+    width = max(len(r.id) for r in results)
+    for r in results:
+        shown = ", ".join(f"{old} -> {new}" for old, new in sorted(r.suggested)) or "-"
+        print(f"{r.id:<{width}}  {r.mode:<6}  {r.verdict:<10}  suggested: {shown}")
+    totals = rename_totals(results)
+    print()
+    print(f"True renames suggested: {totals['renames_found']}/{totals['renames']}")
+    print(
+        f"Near misses suggested:  {totals['near_misses_suggested']}/{totals['near_misses']}"
+        " (target 0)"
+    )
+    print(f"Wrong suggestions:      {totals['wrong']} (target 0)")
+    print(
+        f"Chains left alone:      {totals['chains_left_alone']}/{totals['chains']}"
+        " (the bulk clean-up's job)"
+    )
+    return totals
+
+
+# --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------
 
@@ -725,11 +865,28 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="send the roster in the OCR prompt (plan step 7), as OCR_ROSTER_HINTS does",
     )
+    parser.add_argument(
+        "--decoys-only",
+        action="store_true",
+        help="drop the true names that case/look-alike decoys imitate from the roster",
+    )
+    parser.add_argument(
+        "--renames",
+        action="store_true",
+        help="score rename detection on tests/fixtures/name_renames.json (no OCR)",
+    )
     parser.add_argument("--env", type=Path, help="load OCR_VISION_* from this .env file")
     parser.add_argument("--base-url", help="override OCR_VISION_BASE_URL")
     parser.add_argument("--json", action="store_true", help="print the overall summary as JSON")
     parser.add_argument("-v", "--verbose", action="store_true", help="list every row, not just problems")
     args = parser.parse_args(argv)
+
+    if args.renames:
+        totals = print_rename_report(evaluate_renames())
+        if args.json:
+            print()
+            print(json.dumps(totals, indent=2))
+        return 0
 
     matcher_name = args.matcher or ("scored" if args.roster_hints else "baseline")
     try:
@@ -739,6 +896,8 @@ def main(argv: list[str] | None = None) -> int:
 
     samples = load_samples()
     roster = Roster.load()
+    if args.decoys_only:
+        roster = roster.decoys_only()
     prompt_roster = sorted(roster.players) if args.roster_hints else None
     cache_arg = args.cache or (ROSTER_CACHE_DIR if args.roster_hints else CACHE_DIR)
     cache_dir = cache_arg if cache_arg.is_absolute() else ROOT / cache_arg
@@ -775,6 +934,7 @@ def main(argv: list[str] | None = None) -> int:
     reports = evaluate(reads, matcher, samples=samples, roster=roster)
     source = "live" if args.live or args.record else cache_dir
     hints = "   roster hints: on" if args.roster_hints else ""
+    hints += "   decoys only" if args.decoys_only else ""
     print(f"Matcher: {matcher_name}   reads: {source}{hints}\n")
     total = print_report(reports, verbose=args.verbose)
     if args.json:

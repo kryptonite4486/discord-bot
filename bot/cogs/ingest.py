@@ -7,7 +7,7 @@ import logging
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
@@ -33,13 +33,15 @@ from bot.utils.guild import (
     guild_id_from_interaction,
 )
 from bot.utils.fair_queue import FairQueue
-from bot.utils.name_review import MAX_SUGGESTION_ROWS, suggestion_view
+from bot.utils.name_review import MAX_SUGGESTION_ROWS, suggestion_line, suggestion_view
 from bot.utils.names import (
+    NameMatch,
     applied_renames,
     match_names,
     reconcile_names,
     suggested_names,
 )
+from bot.utils.renames import RENAME_WEEKS, RenameCandidate, RenameSuggestion, detect_renames
 from bot.utils.tiers import ensure_channel, lowest_tier_with, requires_feature
 from bot.utils.plausibility import check_batch
 from bot.utils.parsing import (
@@ -128,11 +130,17 @@ class NameResolution:
     renames: dict[str, str] = field(default_factory=dict)  # read -> stored name
     suggestions: dict[str, str] = field(default_factory=dict)  # read -> stored name to confirm
     scores: dict[str, float] = field(default_factory=dict)  # read -> suggestion's score
-    # Free plan (shadow mode): reads the auto_names matcher would have matched.
+    # In-game renames (plan Part 4): new read -> stored player it may be,
+    # renamed. Only suggested; the rows stay under the read.
+    renamed_from: dict[str, str] = field(default_factory=dict)
+    rename_scores: dict[str, float] = field(default_factory=dict)
+    # Free plan (shadow mode): reads the auto_names matcher would have
+    # matched, and renames it would have suggested.
     missed: int = 0
+    missed_renames: int = 0
 
     def alerts_for(self, reads: Iterable[str], shown: set[str]) -> list[str]:
-        """🔤/❓ lines for ``reads``, each read once per batch (``shown`` tracks it)."""
+        """🔤/❓/🔁 lines for ``reads``, each read once per batch (``shown`` tracks it)."""
         lines: list[str] = []
         for read in dict.fromkeys(reads):
             if read in shown:
@@ -141,20 +149,33 @@ class NameResolution:
                 lines.append(f"🔤 matched `{read}` → `{self.renames[read]}`")
             elif read in self.suggestions:
                 lines.append(f"❓ `{read}` may be `{self.suggestions[read]}`")
+            elif read in self.renamed_from:
+                lines.append(
+                    suggestion_line(
+                        {"Kind": "rename", "ReadName": read, "SuggestedName": self.renamed_from[read]}
+                    )
+                )
             else:
                 continue
             shown.add(read)
         return lines
 
     def upsell_line(self) -> str | None:
-        if not self.missed:
+        parts: list[str] = []
+        if n := self.missed:
+            parts.append(
+                f"{n} more name{'s' if n != 1 else ''} could have been matched to "
+                "stored players automatically"
+            )
+        if n := self.missed_renames:
+            parts.append(
+                f"{n} possible in-game rename{'s' if n != 1 else ''} could have "
+                "been flagged for review"
+            )
+        if not parts:
             return None
         plan = lowest_tier_with("auto_names").name
-        n = self.missed
-        return (
-            f"🔒 {n} more name{'s' if n != 1 else ''} could have been matched to "
-            f"stored players automatically on the **{plan}** plan. See `/premium`."
-        )
+        return f"🔒 {' and '.join(parts)} on the **{plan}** plan. See `/premium`."
 
 
 class IngestReport(str):
@@ -1277,9 +1298,11 @@ class Ingest(commands.Cog):
         Match one batch's read names (``rows``: name, metric, value, model's
         pick) to the players stored in this channel.
 
-        Servers with auto_names get match_names; others keep reconcile_names,
-        and match_names runs in shadow mode only to count what it would have
-        added (the upsell line). Nothing here looks outside this channel.
+        Servers with auto_names get match_names, then rename detection on the
+        reads it left as new players (renames are only ever suggested).
+        Others keep reconcile_names, and both run in shadow mode only to count
+        what they would have added (the upsell line). Nothing here looks
+        outside this channel.
         """
         if not rows:
             return NameResolution()
@@ -1326,21 +1349,36 @@ class Ingest(commands.Cog):
             week_values=week_values,
         )
 
+        found_renames = await self._detect_renames(
+            guild_id,
+            channel_id,
+            week_start,
+            matches,
+            values,
+            aliases=aliases,
+            rejected=rejected,
+            claimed=set(free.values()),
+        )
+
         if premium:
             suggestions = suggested_names(matches)
             resolution = NameResolution(
                 renames=applied_renames(matches),
                 suggestions=suggestions,
                 scores={read: matches[read].score for read in suggestions},
+                renamed_from={read: s.old for read, s in found_renames.items()},
+                rename_scores={read: s.score for read, s in found_renames.items()},
             )
         else:
             missed = sum(
                 1 for read, m in matches.items() if m.applied and free.get(read) != m.final
             )
-            resolution = NameResolution(renames=free, missed=missed)
+            resolution = NameResolution(
+                renames=free, missed=missed, missed_renames=len(found_renames)
+            )
         log.info(
             "Name matching guild=%s channel=%s mode=%s reads=%d tiers=%s "
-            "applied=%d suggested=%d missed_on_free=%d",
+            "applied=%d suggested=%d renames=%d missed_on_free=%d",
             guild_id,
             channel_id,
             "auto_names" if premium else "free+shadow",
@@ -1348,8 +1386,15 @@ class Ingest(commands.Cog):
             dict(Counter(m.kind for m in matches.values())),
             len(resolution.renames),
             len(resolution.suggestions),
+            len(found_renames),
             resolution.missed,
         )
+        if found_renames:
+            log.info(
+                "Possible in-game renames (%s): %s",
+                "suggested" if premium else "shadow",
+                {read: (s.old, s.score, s.evidence) for read, s in found_renames.items()},
+            )
         if resolution.renames:
             log.info("Matched names to stored players: %s", resolution.renames)
         try:
@@ -1365,6 +1410,62 @@ class Ingest(commands.Cog):
             log.exception("Failed to record name-matching usage for guild %s", guild_id)
         return resolution
 
+    async def _detect_renames(
+        self,
+        guild_id: str,
+        channel_id: str,
+        week_start: str,
+        matches: Mapping[str, NameMatch],
+        values: Mapping[str, Mapping[str, float]],
+        *,
+        aliases: Mapping[str, str | None],
+        rejected: Mapping[str, Collection[str]],
+        claimed: Collection[str] = (),
+    ) -> dict[str, RenameSuggestion]:
+        """
+        In-game renames among the batch's new players (plan Part 4): {read:
+        RenameSuggestion}. Candidates are this channel's players seen in the
+        last RENAME_WEEKS weeks but not this week, and not in the batch (read,
+        matched or suggested, or in ``claimed``). Never raises: a missed
+        rename is only a split, fixed with /admin rename-player.
+        """
+        new_reads = {
+            read: values.get(read, {}) for read, m in matches.items() if m.kind == "new"
+        }
+        if not new_reads:
+            return {}
+        db = self.bot.db
+        try:
+            in_batch = set(claimed) | {m.final for m in matches.values()} | {
+                m.candidate for m in matches.values() if m.kind == "suggest" and m.candidate
+            }
+            since = (
+                date.fromisoformat(week_start) - timedelta(weeks=RENAME_WEEKS)
+            ).isoformat()
+            stored = await db.rename_candidates(
+                guild_id, channel_id, week_start, since_week=since
+            )
+            candidates = [
+                RenameCandidate(name, entry["last_week"], entry["values"])
+                for name, entry in stored.items()
+                if name not in in_batch
+            ]
+            if not candidates:
+                return {}
+            # A rename still waiting for an answer links its two names, so a
+            # chain (A -> B, then B -> C) offers only the newest name.
+            linked = {
+                s["SuggestedName"]: s["ReadName"]
+                for s in await db.open_name_suggestions(guild_id, channel_id)
+                if s["Kind"] == "rename"
+            }
+            return detect_renames(
+                new_reads, candidates, aliases=aliases, rejected=rejected, linked=linked
+            )
+        except Exception:
+            log.exception("Rename detection failed (guild=%s channel=%s)", guild_id, channel_id)
+            return {}
+
     async def _store_suggestions(
         self,
         guild_id: str,
@@ -1377,15 +1478,22 @@ class Ingest(commands.Cog):
         for the same pair is reused) and return them. Never raises: without
         them the reply still shows the ❓ lines, just no buttons."""
         stored: list[dict] = []
-        for read, suggested in resolution.suggestions.items():
+        pending = [
+            (read, suggested, "misread", resolution.scores.get(read))
+            for read, suggested in resolution.suggestions.items()
+        ] + [
+            (read, old, "rename", resolution.rename_scores.get(read))
+            for read, old in resolution.renamed_from.items()
+        ]
+        for read, suggested, kind, score in pending:
             try:
                 row, _ = await self.bot.db.create_name_suggestion(
                     guild_id,
                     channel_id,
                     read,
                     suggested,
-                    kind="misread",
-                    score=resolution.scores.get(read),
+                    kind=kind,
+                    score=score,
                     week_start=week_start,
                     uploader_id=uploader_id,
                 )

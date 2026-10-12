@@ -290,7 +290,9 @@ def match_names(
     ``known`` maps stored names to row counts. Tier 3 compares match_key
     (case, look-alikes, accents, symbols); when several stored names share
     a read's key, only agreeing stored values can pick one, otherwise the
-    read is suggested. ``aliases`` maps a misread's
+    read is suggested. A single stored name sharing the key is applied
+    unless its stored values conflict with or cast doubt on the read's
+    (plausibility.continuity), which makes it a suggestion too. ``aliases`` maps a misread's
     lookalike_key to the stored name it means, or to None for "not an alias"
     (which blocks tiers 4-6 for that read). ``rejected`` maps a misread's
     lookalike_key to stored names a person said it is not (an answered
@@ -351,6 +353,12 @@ def match_names(
         # Tier 3: the same name but for case, look-alikes, accents, symbols.
         same = [n for n in by_key.get(key, []) if n not in ruled_out]
         if len(same) == 1:
+            # One stored name shares the key, but it may still be someone
+            # else (a new ``kbeezconc`` beside a stored ``KBeezCONC``): when
+            # its stored values speak against the read, a person decides.
+            # Without history, or when they agree, it is applied as before.
+            if verdict(read, same[0]) in _AGAINST:
+                return _Proposal(same[0], 6, 1.0, None, "suggest", False)
             return _Proposal(same[0], 3, 1.0, None, "lookalike", True)
         if same:
             # Several stored players share the key (``kbeezconc`` and

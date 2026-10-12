@@ -150,6 +150,47 @@ class MatchNamesTests(unittest.TestCase):
         m = _match(["KBeezConc"], known, values=values, last_values=last)["KBeezConc"]
         self.assertEqual(m.final, "kbeezconc")
 
+    def test_tier3_single_name_with_disagreeing_values_is_suggested(self) -> None:
+        # A new "kbeezconc" beside a stored "KBeezCONC": one stored name shares
+        # the key, but its values say it is someone else.
+        known = {"KBeezCONC": 20}
+        last = {"KBeezCONC": {"Power": 65e6, "Kills": 900_000}}
+        for values, why in (
+            ({"Power": 9e6}, "Power collapsed (conflict)"),
+            ({"Power": 20e6}, "Power 70% off (doubt)"),
+            ({"Kills": 41_000}, "Kills went down (conflict)"),
+        ):
+            with self.subTest(why):
+                m = _match(["kbeezconc"], known, values={"kbeezconc": values}, last_values=last)[
+                    "kbeezconc"
+                ]
+                self.assertEqual(
+                    (m.final, m.tier, m.kind, m.candidate),
+                    ("kbeezconc", 6, "suggest", "KBeezCONC"),
+                )
+        # A different value already stored for this week: two players.
+        m = _match(
+            ["kbeezconc"],
+            known,
+            values={"kbeezconc": {"Power": 64e6}},
+            week_values={"KBeezCONC": {"Power": 66e6}},
+        )["kbeezconc"]
+        self.assertEqual(m.kind, "suggest")
+
+    def test_tier3_single_name_agreeing_or_without_history_still_applies(self) -> None:
+        known = {"KBeezCONC": 20}
+        last = {"KBeezCONC": {"Power": 65e6}}
+        agree = _match(
+            ["kbeezconc"], known, values={"kbeezconc": {"Power": 66e6}}, last_values=last
+        )["kbeezconc"]
+        self.assertEqual((agree.final, agree.tier, agree.kind), ("KBeezCONC", 3, "lookalike"))
+        for values in ({}, {"kbeezconc": {"VersusPoints": 5}}):
+            with self.subTest(values=values):
+                m = _match(["kbeezconc"], known, values=values, last_values=last)["kbeezconc"]
+                self.assertEqual((m.final, m.kind), ("KBeezCONC", "lookalike"))
+        # The Free matcher is unchanged: it merges whatever the values say.
+        self.assertEqual(reconcile_names(["kbeezconc"], known), {"kbeezconc": "KBeezCONC"})
+
     def test_tier4_model_pick_close_to_its_read(self) -> None:
         m = _match(["Thundrstrke"], self.KNOWN, model_matches={"Thundrstrke": "Thunderstrike"})
         self.assertEqual((m["Thundrstrke"].final, m["Thundrstrke"].kind), ("Thunderstrike", "model"))

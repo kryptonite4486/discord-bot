@@ -238,6 +238,9 @@
       "Kills": 939166
     },
     "kbeezconc": {
+      "ArenaPower": 3100000,
+      "HQLevel": 18,
+      "Power": 9100000,
       "Kills": 41000
     },
     "lastwarrior": {
@@ -255,6 +258,7 @@
       "Power": 47521612
     },
     "MlniAB": {
+      "ArenaPower": 900000,
       "HQLevel": 17,
       "Power": 11200000
     },

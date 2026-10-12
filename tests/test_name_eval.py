@@ -237,6 +237,33 @@ class ScoredMatcherTests(unittest.TestCase):
                 self.assertEqual(scored.false_merges, 0)
                 self.assertGreaterEqual(scored.accuracy, baseline.accuracy)
 
+    def test_decoy_only_roster(self) -> None:
+        # The true KBeezCONC / MiniAB are gone; only their case / look-alike
+        # decoys are stored, with values far from theirs. The scored matcher
+        # must not merge into them (tier 3 falls to a suggestion); the Free
+        # matcher still does, by design.
+        roster = eval_names.Roster.load().decoys_only()
+        self.assertNotIn("KBeezCONC", roster.players)
+        self.assertIn("kbeezconc", roster.players)
+        self.assertIn("KBeezCONC", roster.left_out)
+        samples = eval_names.load_samples()
+        for cache in (eval_names.CACHE_DIR, eval_names.SYNTHETIC_CACHE_DIR):
+            reads = {s.stem: eval_names.load_cached_reads(cache, s) for s in samples}
+            with self.subTest(cache=cache.name):
+                scored = eval_names.summarize(
+                    eval_names.evaluate(
+                        reads, eval_names.resolve_matcher("scored"), samples=samples, roster=roster
+                    )
+                )
+                baseline = eval_names.summarize(
+                    eval_names.evaluate(
+                        reads, eval_names.resolve_matcher("baseline"), samples=samples, roster=roster
+                    )
+                )
+                self.assertEqual(scored.false_merges, 0)
+                self.assertEqual(scored.new_recall, 1.0)
+                self.assertGreater(baseline.false_merges, 0)
+
 
 class RenameFixtureTests(unittest.TestCase):
     def test_fixtures_are_consistent(self) -> None:
@@ -254,6 +281,22 @@ class RenameFixtureTests(unittest.TestCase):
                     self.assertIn(s["new"], current)
                     self.assertNotIn(s["old"], current)
                     self.assertTrue(any(s["old"] in w for w in weeks.values()))
+
+    def test_rename_detection(self) -> None:
+        results = eval_names.evaluate_renames()
+        totals = eval_names.rename_totals(results)
+        self.assertEqual(totals["renames_found"], totals["renames"])
+        self.assertEqual(totals["near_misses_suggested"], 0)
+        self.assertEqual(totals["wrong"], 0)
+        # Upload-time detection leaves the chain to the bulk clean-up.
+        self.assertEqual(totals["chains_left_alone"], totals["chains"])
+        self.assertEqual((totals["renames"], totals["near_misses"], totals["chains"]), (5, 8, 1))
+
+    def test_rename_cli(self) -> None:
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(eval_names.main(["--renames"]), 0)
+        self.assertIn("True renames suggested: 5/5", out.getvalue())
 
 
 if __name__ == "__main__":
