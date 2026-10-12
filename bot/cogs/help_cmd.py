@@ -20,7 +20,8 @@ Admin (server administrators only)
   /admin stats           Datastore stats (this channel; scope:server for all)
   /admin duplicates      List player names stored under several spellings
   /admin rename-player   Move a player's rows to the correct spelling
-  /admin name-review     Answer open name suggestions (❓) for a channel
+  /admin name-review     Answer open name suggestions (❓/🔁) for a channel;
+                         rescan:true first looks for duplicates and renames
   /data delete           Permanently delete this channel's (or server's) data
   /data export           Download this channel's (or server's) data as CSV/JSON
 
@@ -91,7 +92,8 @@ The bot flags (🚩) likely mistakes: Arena Power above total Power in the same 
 5x+ week over week (e.g. a dropped decimal), or Kills going down or jumping 5x+.
 Misread names are saved under the stored player's spelling (🔤). On Alliance and
 Command, close misspellings are matched too; unsure ones (❓) get buttons for the
-uploader or an admin, and `/admin name-review` lists the open ones.
+uploader or an admin, and `/admin name-review` lists the open ones (🧹 including
+duplicates and renames found in a channel's older data).
 """
 
 

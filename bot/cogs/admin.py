@@ -16,6 +16,7 @@ from bot.utils.backup import (
     prune_older_than,
     sync_offsite,
 )
+from bot.utils import name_backfill
 from bot.utils.name_review import rename_with_alias, review_page
 from bot.utils.names import group_variants
 from bot.utils.parsing import chunk_message
@@ -308,20 +309,31 @@ class Admin(commands.Cog):
         name="name-review",
         description="Answer open player-name suggestions (possible misreads) for a channel",
     )
-    @app_commands.describe(channel="Channel to review (default: this one)")
+    @app_commands.describe(
+        channel="Channel to review (default: this one)",
+        rescan="First look through all of the channel's stored names for duplicates "
+        "and renames (e.g. after a big import)",
+    )
     @app_commands.checks.has_permissions(administrator=True)
     @requires_feature("auto_names")
     async def name_review(
         self,
         interaction: discord.Interaction,
         channel: discord.TextChannel | discord.Thread | None = None,
+        rescan: bool = False,
     ) -> None:
         await interaction.response.defer(ephemeral=True)
         guild_id = guild_id_from_interaction(interaction)
         channel_id = str(channel.id) if channel else channel_id_from_interaction(interaction)
-        # Extension point (plan step 6): a ``rescan`` option will run the
-        # bulk matcher over this channel's stored names here, storing its
-        # pairs as NameSuggestion rows, before the page below lists them.
+        if rescan:
+            # The bulk clean-up's pass (plan Part 5), on demand: it stores
+            # its pairs as suggestions, which the page below then lists.
+            outcome = await name_backfill.run_pass(
+                self.bot, guild_id, channel_id, uploader_id=interaction.user.id, force=True
+            )
+            await interaction.followup.send(
+                name_backfill.rescan_note(outcome), ephemeral=True
+            )
         content, view = await review_page(self.bot.db, guild_id, channel_id, 0)
         kwargs = {"view": view} if view is not None else {}
         await interaction.followup.send(

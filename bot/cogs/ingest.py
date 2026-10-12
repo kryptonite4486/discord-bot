@@ -32,6 +32,7 @@ from bot.utils.guild import (
     channel_id_from_interaction,
     guild_id_from_interaction,
 )
+from bot.utils import name_backfill
 from bot.utils.fair_queue import FairQueue
 from bot.utils.name_review import MAX_SUGGESTION_ROWS, suggestion_line, suggestion_view
 from bot.utils.names import (
@@ -653,6 +654,7 @@ class Ingest(commands.Cog):
             uploader_id=interaction.user.id,
         )
         await self._reply_with_suggestions(interaction, summary)
+        self._queue_name_backfill(interaction, guild_id, channel_id)
 
     @ingest.command(
         name="zip",
@@ -743,6 +745,7 @@ class Ingest(commands.Cog):
             except discord.HTTPException:
                 pass
         await self._reply_with_suggestions(interaction, summary)
+        self._queue_name_backfill(interaction, guild_id, channel_id)
 
     @ingest.command(
         name="batch",
@@ -954,6 +957,7 @@ class Ingest(commands.Cog):
             except discord.HTTPException:
                 pass
         await self._reply_with_suggestions(interaction, summary)
+        self._queue_name_backfill(interaction, guild_id, channel_id)
 
     @ingest.command(name="text", description="Ingest pasted CSV/text rows")
     @app_commands.describe(
@@ -988,6 +992,7 @@ class Ingest(commands.Cog):
             [f"Ingested **{count}** metric row(s) for `{week_start}` ({dataset.value}).", *notes]
         )
         await self._reply_with_suggestions(interaction, IngestReport(text, suggestions))
+        self._queue_name_backfill(interaction, guild_id, channel_id)
 
     async def _ingest_pasted(
         self,
@@ -1272,6 +1277,22 @@ class Ingest(commands.Cog):
                 + sections
             ).strip(),
             suggestions,
+        )
+
+    def _queue_name_backfill(
+        self, interaction: discord.Interaction, guild_id: str, channel_id: str
+    ) -> None:
+        """After the reply: queue the one-off bulk name clean-up for this
+        channel (plan Part 5; NAME_BACKFILL_ENABLED, servers with auto_names,
+        channels that haven't had it). It runs in the background and can't
+        delay or fail the ingest."""
+        user = getattr(interaction, "user", None)
+        name_backfill.queue_after_ingest(
+            self.bot,
+            guild_id,
+            channel_id,
+            uploader_id=getattr(user, "id", None),
+            channel=getattr(interaction, "channel", None),
         )
 
     async def _auto_names(self, guild_id: str) -> bool:

@@ -118,6 +118,11 @@ class Settings:
     # Send the channel's known players in the OCR prompt (name-matching plan,
     # Part 1), for servers with auto_names. Off until the eval says it helps.
     ocr_roster_hints: bool = False
+    # Run the one-off bulk name clean-up (name-matching plan, Part 5) on the
+    # first ingest into each channel of a server with auto_names. Off until
+    # the operator turns it on: while tiers aren't enforced, every server
+    # would get it. /admin name-review rescan:true works either way.
+    name_backfill_enabled: bool = False
     # None: the question bank bundled with the bot.
     trivia_questions_path: Path | None = None
     # Dead-man's-switch URL (healthchecks.io, Better Stack) pinged while healthy.
@@ -182,6 +187,7 @@ class Settings:
             auto_trial=_env_bool("AUTO_TRIAL", True),
             billing_enabled=_env_bool("BILLING_ENABLED", False),
             ocr_roster_hints=_env_bool("OCR_ROSTER_HINTS", False),
+            name_backfill_enabled=_env_bool("NAME_BACKFILL_ENABLED", False),
             trivia_questions_path=(
                 Path(os.environ["TRIVIA_QUESTIONS_PATH"])
                 if os.getenv("TRIVIA_QUESTIONS_PATH", "").strip()

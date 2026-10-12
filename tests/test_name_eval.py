@@ -292,11 +292,20 @@ class RenameFixtureTests(unittest.TestCase):
         self.assertEqual(totals["chains_left_alone"], totals["chains"])
         self.assertEqual((totals["renames"], totals["near_misses"], totals["chains"]), (5, 8, 1))
 
+    def test_bulk_scan_of_the_rename_fixtures(self) -> None:
+        # The bulk clean-up over each case's whole history: the same renames,
+        # the chain collapsed to its newest name, nothing else.
+        results = eval_names.evaluate_bulk()
+        self.assertEqual(eval_names.bulk_totals(results), {"cases": 14, "ok": 14, "missed": 0, "wrong": 0})
+        (chain,) = [r for r in results if r.id == "bulk-rename-chain"]
+        self.assertEqual(chain.suggested, {("Tango", "Victor"), ("Uniform", "Victor")})
+
     def test_rename_cli(self) -> None:
         out = io.StringIO()
         with redirect_stdout(out):
             self.assertEqual(eval_names.main(["--renames"]), 0)
         self.assertIn("True renames suggested: 5/5", out.getvalue())
+        self.assertIn("Bulk clean-up cases right: 14/14", out.getvalue())
 
 
 if __name__ == "__main__":

@@ -38,7 +38,10 @@ when the decoy's stored values disagree.
 ``--renames`` scores in-game rename detection (plan Part 4,
 ``bot/utils/renames.py``) on ``tests/fixtures/name_renames.json`` instead:
 true renames suggested, near misses suggested (target 0), and chains,
-which the upload-time detector leaves to the bulk clean-up.
+which the upload-time detector leaves to the bulk clean-up. A second
+section runs the bulk clean-up's scanner (plan Part 5,
+``bot/utils/name_scan.py``) over each case's whole history: every case's
+renames, chains collapsed to the newest name, and no misread pairs.
 
     .venv/bin/python scripts/eval_names.py
     .venv/bin/python scripts/eval_names.py --cache samples/ocr_cache/synthetic
@@ -74,6 +77,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from bot.utils.names import lookalike_key, match_key, match_names, reconcile_names  # noqa: E402
+from bot.utils.name_scan import scan_history  # noqa: E402
 from bot.utils.renames import RENAME_WEEKS, RenameCandidate, detect_renames  # noqa: E402
 
 SAMPLES_DIR = ROOT / "samples"
@@ -819,6 +823,60 @@ def rename_totals(results: Iterable[RenameCaseResult]) -> dict[str, int]:
     }
 
 
+@dataclass
+class BulkCaseResult:
+    id: str
+    expected: set[tuple[str, str]]  # (old, new)
+    suggested: set[tuple[str, str]]
+    misreads: int  # misread pairs found (the fixtures have none)
+
+    @property
+    def verdict(self) -> str:
+        if self.misreads or self.suggested - self.expected:
+            return "WRONG"
+        return "ok" if self.suggested == self.expected else "missed"
+
+
+def evaluate_bulk(path: Path = RENAME_FIXTURES) -> list[BulkCaseResult]:
+    """Every fixture case through the bulk clean-up's scanner, over the
+    whole history (no current week): the same renames, chains collapsed."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    out = []
+    for case in data["cases"]:
+        result = scan_history(case["weeks"])
+        out.append(
+            BulkCaseResult(
+                case["id"],
+                {(e["old"], e["new"]) for e in case["expected"]},
+                {(p.suggested, p.read) for p in result.renames},
+                len(result.misreads),
+            )
+        )
+    return out
+
+
+def bulk_totals(results: Iterable[BulkCaseResult]) -> dict[str, int]:
+    results = list(results)
+    return {
+        "cases": len(results),
+        "ok": sum(r.verdict == "ok" for r in results),
+        "missed": sum(r.verdict == "missed" for r in results),
+        "wrong": sum(r.verdict == "WRONG" for r in results),
+    }
+
+
+def print_bulk_report(results: list[BulkCaseResult]) -> dict[str, int]:
+    width = max(len(r.id) for r in results)
+    for r in results:
+        shown = ", ".join(f"{old} -> {new}" for old, new in sorted(r.suggested)) or "-"
+        extra = f"  misreads: {r.misreads}" if r.misreads else ""
+        print(f"{r.id:<{width}}  {r.verdict:<6}  suggested: {shown}{extra}")
+    totals = bulk_totals(results)
+    print()
+    print(f"Bulk clean-up cases right: {totals['ok']}/{totals['cases']} (wrong: {totals['wrong']}, target 0)")
+    return totals
+
+
 def print_rename_report(results: list[RenameCaseResult]) -> dict[str, int]:
     width = max(len(r.id) for r in results)
     for r in results:
@@ -883,6 +941,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.renames:
         totals = print_rename_report(evaluate_renames())
+        print()
+        print("Bulk clean-up (whole history, bot/utils/name_scan.py):")
+        totals["bulk"] = print_bulk_report(evaluate_bulk())  # type: ignore[assignment]
         if args.json:
             print()
             print(json.dumps(totals, indent=2))
