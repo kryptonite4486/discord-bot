@@ -22,7 +22,8 @@ Admin (server administrators only)
   /admin rename-player   Move a player's rows to the correct spelling
   /admin name-review     Answer open name suggestions (❓/🔁) for a channel;
                          rescan:true first looks for duplicates and renames
-  /data delete           Permanently delete this channel's (or server's) data
+  /data delete           Permanently delete this channel's (or server's) data;
+                         channel: picks another one, even a deleted channel
   /data export           Download this channel's (or server's) data as CSV/JSON
 
 Setup (Manage Server)

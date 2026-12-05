@@ -1862,6 +1862,32 @@ class Database:
             rows = await cursor.fetchall()
         return [(str(r["ChannelId"]), int(r["c"])) for r in rows]
 
+    async def deletable_channels(self, guild_id: str) -> list[tuple[str, int]]:
+        """(ChannelId, metric_rows) for every channel /data delete can clear.
+
+        Includes channels whose metrics are gone but whose learned name
+        fixes, suggestions or clean-up state remain (metric_rows 0), and
+        channels deleted in Discord. Unassigned rows aren't a channel and are
+        left out. Most metric rows first, then by ChannelId.
+        """
+        async with self.conn.execute(
+            """
+            SELECT ChannelId, SUM(n) AS rows FROM (
+                SELECT ChannelId, COUNT(*) AS n FROM WeeklyMetrics
+                    WHERE GuildId = ? GROUP BY ChannelId
+                UNION ALL SELECT ChannelId, 0 FROM PlayerAlias WHERE GuildId = ?
+                UNION ALL SELECT ChannelId, 0 FROM NameSuggestion WHERE GuildId = ?
+                UNION ALL SELECT ChannelId, 0 FROM NameBackfill WHERE GuildId = ?
+            )
+            WHERE ChannelId != ?
+            GROUP BY ChannelId
+            ORDER BY rows DESC, ChannelId
+            """,
+            (guild_id, guild_id, guild_id, guild_id, UNASSIGNED_CHANNEL_ID),
+        ) as cursor:
+            rows = await cursor.fetchall()
+        return [(str(r["ChannelId"]), int(r["rows"])) for r in rows]
+
     async def tracked_channels(self, guild_id: str) -> list[str]:
         """Channels holding data in a guild, most recently written first.
 
