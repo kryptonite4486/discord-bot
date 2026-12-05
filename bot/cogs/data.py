@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 from datetime import datetime, timedelta
 
 import discord
@@ -59,6 +60,42 @@ def week_range_text(from_week: str | None, to_week: str | None) -> str:
     if to_week:
         return f" up to week {to_week}"
     return ""
+
+
+_LONG_ID = re.compile(r"\d{15,22}")
+
+
+def deletable_channel_label(guild: discord.Guild | None, channel_id: str, rows: int) -> str:
+    """Picker label: the channel's name, marked when it was deleted in Discord."""
+    name = channel_display_name(guild, channel_id)
+    gone = " (deleted channel)" if name.startswith("#unknown-") else ""
+    what = f"{rows} metric row(s)" if rows else "name fixes only"
+    return f"{name}{gone} — {what}"[:100]
+
+
+def resolve_picked_channel(
+    text: str, stored: list[str], guild: discord.Guild | None
+) -> str | None:
+    """The stored channel an admin picked, or None if it holds no data.
+
+    The autocomplete sends the channel ID. Text typed or edited by hand
+    arrives as is, so an ID inside it, or a channel name like
+    "#unknown-9750" matching one stored channel's label, also works.
+    """
+    text = text.strip()
+    if text in stored:
+        return text
+    found = _LONG_ID.search(text)
+    if found:
+        return found.group(0) if found.group(0) in stored else None
+    needle = text.split(" — ")[0].removesuffix(" (deleted channel)").lstrip("#").casefold()
+    if not needle:
+        return None
+    matches = [
+        cid for cid in stored
+        if channel_display_name(guild, cid).lstrip("#").casefold() == needle
+    ]
+    return matches[0] if len(matches) == 1 else None
 
 
 class ConfirmDeleteView(discord.ui.View):
@@ -202,18 +239,55 @@ class Data(commands.Cog):
         default_permissions=discord.Permissions(administrator=True),
     )
 
+    async def _deletable_channel_autocomplete(
+        self, interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        guild_id = guild_id_from_interaction(interaction)
+        needle = current.strip().lstrip("#").casefold()
+        choices = []
+        for cid, rows in await self.bot.db.deletable_channels(guild_id):
+            label = deletable_channel_label(interaction.guild, cid, rows)
+            if needle in label.casefold() or needle in cid:
+                choices.append(app_commands.Choice(name=label, value=cid))
+        return choices[:25]
+
     @data.command(name="delete", description="Permanently delete this channel's or this server's metrics")
-    @app_commands.describe(scope="This channel (default) or the entire server")
+    @app_commands.describe(
+        scope="This channel (default) or the entire server",
+        channel=(
+            "Another channel to delete instead of this one, "
+            "including channels already deleted in Discord"
+        ),
+    )
     @app_commands.choices(scope=SCOPE_CHOICES)
+    @app_commands.autocomplete(channel=_deletable_channel_autocomplete)
     @app_commands.checks.has_permissions(administrator=True)
     async def delete(
         self,
         interaction: discord.Interaction,
         scope: app_commands.Choice[str] | None = None,
+        channel: str | None = None,
     ) -> None:
         guild_id = guild_id_from_interaction(interaction)
         server = scope is not None and scope.value == "server"
-        channel_id = None if server else channel_id_from_interaction(interaction)
+        if server and channel:
+            await interaction.response.send_message(
+                "Pick either **scope: Entire server** or a **channel**, not both.",
+                ephemeral=True,
+            )
+            return
+        if channel:
+            stored = [cid for cid, _ in await self.bot.db.deletable_channels(guild_id)]
+            channel_id = resolve_picked_channel(channel, stored, interaction.guild)
+            if channel_id is None:
+                await interaction.response.send_message(
+                    f"Nothing is stored for `{channel[:100]}` in this server. "
+                    "Pick a channel from the list.",
+                    ephemeral=True,
+                )
+                return
+        else:
+            channel_id = None if server else channel_id_from_interaction(interaction)
         where = (
             "this **entire server** (every channel)"
             if server

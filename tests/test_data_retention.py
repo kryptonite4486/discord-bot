@@ -256,7 +256,7 @@ class _Response:
 
 
 class DeleteCommandTests(_DbCase):
-    def _run(self, *, scope=None, outcome="confirm"):
+    def _run(self, *, scope=None, outcome="confirm", channel=None, guild=None):
         settings = SimpleNamespace(data_retention_days=30)
         cog = Data(SimpleNamespace(db=self.db, settings=settings, backups_enabled=False))  # type: ignore[arg-type]
         edits: list[str] = []
@@ -267,7 +267,7 @@ class DeleteCommandTests(_DbCase):
         interaction = SimpleNamespace(
             guild_id=int(A),
             channel_id="c1",
-            guild=None,
+            guild=guild,
             user=SimpleNamespace(id=5),
             response=_Response(),
             edit_original_response=edit_original_response,
@@ -280,7 +280,7 @@ class DeleteCommandTests(_DbCase):
         async def run():
             with patch.object(data_cog.ConfirmDeleteView, "wait", fake_wait):
                 with patch.object(data_cog, "channel_id_from_interaction", lambda i: "c1"):
-                    await cog.delete.callback(cog, interaction, scope)
+                    await cog.delete.callback(cog, interaction, scope, channel)
             return interaction.response.messages, edits
 
         return run()
@@ -305,6 +305,59 @@ class DeleteCommandTests(_DbCase):
                 self.assertEqual((await self.db.stats(A, include_unassigned=True))["rows"], 3)
         _, edits = await self._run(outcome="timeout")
         self.assertIn("Nothing was deleted", edits[-1])
+
+
+    async def test_picked_channel_deletes_that_channel_only(self) -> None:
+        with self.assertLogs("bot.cogs.data", level="WARNING"):
+            prompts, edits = await self._run(channel="c2")
+        self.assertIn("**1** row(s)", prompts[0])
+        self.assertIn("Deleted **1** row(s)", edits[-1])
+        self.assertEqual([c for c, _ in await self.db.deletable_channels(A)], ["c1"])
+
+    async def test_picked_deleted_channel_by_typed_name(self) -> None:
+        orphan = "1578675768525979750"
+        await self.db.upsert_metric(A, "2026-10-04", "Eve", "Power", 1.0, channel_id=orphan)
+        with self.assertLogs("bot.cogs.data", level="WARNING"):
+            prompts, _ = await self._run(channel="#unknown-9750")
+        self.assertIn("#unknown-9750", prompts[0])
+        self.assertNotIn(orphan, [c for c, _ in await self.db.deletable_channels(A)])
+        self.assertEqual((await self.db.stats(A, include_unassigned=True))["rows"], 3)
+
+    async def test_picked_channel_without_data_is_refused(self) -> None:
+        for picked in ("c9", "999999999999999999", "#nope"):
+            with self.subTest(picked=picked):
+                prompts, edits = await self._run(channel=picked)
+                self.assertIn("Nothing is stored", prompts[0])
+                self.assertEqual(edits, [])
+        self.assertEqual((await self.db.stats(A, include_unassigned=True))["rows"], 3)
+
+    async def test_channel_and_server_scope_together_is_refused(self) -> None:
+        prompts, _ = await self._run(scope=SimpleNamespace(value="server"), channel="c2")
+        self.assertIn("not both", prompts[0])
+        self.assertEqual((await self.db.stats(A, include_unassigned=True))["rows"], 3)
+
+    async def test_deletable_channels_include_name_records_only(self) -> None:
+        await self.db.upsert_metric(A, "2026-10-04", "Unassigned", "Power", 1.0, channel_id="")
+        await self.db.conn.execute(
+            "INSERT INTO NameBackfill (GuildId, ChannelId, CompletedAt) VALUES (?, ?, ?)",
+            (A, "c7", "2026-10-04"),
+        )
+        await self.db.conn.commit()
+        self.assertEqual(
+            await self.db.deletable_channels(A), [("c1", 2), ("c2", 1), ("c7", 0)]
+        )
+
+    async def test_autocomplete_labels_and_filter(self) -> None:
+        orphan = "1578675768525979750"
+        await self.db.upsert_metric(A, "2026-10-04", "Eve", "Power", 1.0, channel_id=orphan)
+        cog = Data(SimpleNamespace(db=self.db, settings=None))  # type: ignore[arg-type]
+        interaction = SimpleNamespace(guild_id=int(A), guild=None)
+        choices = await cog._deletable_channel_autocomplete(interaction, "")
+        self.assertEqual(len(choices), 3)
+        self.assertIn("— 2 metric row(s)", choices[0].name)
+        picked = await cog._deletable_channel_autocomplete(interaction, "#unknown-9750")
+        self.assertEqual([c.value for c in picked], [orphan])
+        self.assertIn("(deleted channel)", picked[0].name)
 
 
 class ReportAndHandlerTests(unittest.TestCase):
