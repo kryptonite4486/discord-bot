@@ -9,7 +9,7 @@ import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from pathlib import Path, PurePosixPath
 
 import discord
@@ -35,6 +35,7 @@ from bot.utils.guild import (
 )
 from bot.utils import name_backfill
 from bot.utils.fair_queue import FairQueue
+from bot.utils.gametime import game_today
 from bot.utils.name_review import MAX_SUGGESTION_ROWS, suggestion_line, suggestion_view
 from bot.utils.names import (
     NameMatch,
@@ -119,8 +120,8 @@ def batch_word(content: str | None, user_id: int) -> str:
 def quota_exhausted_message(used: int, limit: int) -> str:
     return (
         f"⚠️ This server has used its **{limit}** screenshots for this week "
-        f"({used} so far), so nothing was processed. The limit resets on Sunday "
-        f"(UTC). Run `/premium` to see plans with more, or use `/add` or "
+        f"({used} so far), so nothing was processed. The limit resets with the "
+        f"game's new week (Sunday 02:00 UTC). Run `/premium` to see plans with more, or use `/add` or "
         f"`/ingest text` meanwhile."
     )
 
@@ -1107,7 +1108,7 @@ class Ingest(commands.Cog):
                 images = images[:reserved]
                 truncated += (
                     f"\n⚠️ Weekly screenshot limit: {len(skipped)} image(s) not "
-                    f"processed ({limit} per week on this plan; resets Sunday UTC). "
+                    f"processed ({limit} per week on this plan; resets Sunday 02:00 UTC). "
                     f"Skipped: {', '.join(f'`{PurePosixPath(n).name}`' for n in skipped[:10])}"
                     + (" …" if len(skipped) > 10 else "")
                     + ". Run `/premium` for plans with more."
@@ -1440,7 +1441,7 @@ class Ingest(commands.Cog):
         try:
             await db.add_usage(
                 guild_id,
-                datetime.now(timezone.utc).date().isoformat(),
+                game_today().isoformat(),
                 {
                     "names_auto": len(resolution.renames),
                     "names_suggested": len(resolution.suggestions),
@@ -1583,7 +1584,7 @@ class Ingest(commands.Cog):
         try:
             await self.bot.db.add_usage(
                 guild_id,
-                datetime.now(timezone.utc).date().isoformat(),
+                game_today().isoformat(),
                 {
                     "ocr_batches": 1,
                     "ocr_images": images,

@@ -5,9 +5,10 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 # Allow `python tests/test_parsing.py` from repo root
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +24,7 @@ from bot.utils.parsing import (  # noqa: E402
     parse_pasted_rows,
     parse_week_start,
 )
+from bot.utils.tiers import FREE, quota_week_start  # noqa: E402
 from bot.db import Database  # noqa: E402
 from bot.db.database import LEGACY_GUILD_FALLBACK  # noqa: E402
 
@@ -91,16 +93,31 @@ class WeekTests(unittest.TestCase):
         self.assertEqual(parse_week_start("2026-09-23"), "2026-09-20")
 
     def test_current_and_last_sunday_boundaries(self) -> None:
-        # Freeze "today" to Wednesday 2026-09-24 within the week of Sunday 2026-09-20
-        class FixedDate(date):
-            @classmethod
-            def today(cls) -> date:
-                return date(2026, 9, 24)
-
-        with patch("bot.utils.parsing.date", FixedDate):
+        # Freeze "today" to Thursday 2026-09-24 within the week of Sunday 2026-09-20
+        with patch("bot.utils.parsing.game_today", return_value=date(2026, 9, 24)):
             self.assertEqual(parse_week_start("current"), "2026-09-20")
             self.assertEqual(parse_week_start("last"), "2026-09-13")
             self.assertEqual(parse_week_start(None), "2026-09-20")
+
+    def test_week_rolls_over_at_game_reset(self) -> None:
+        # The reset is 02:00 UTC: Saturday 9 PM in winter, 10 PM in summer.
+        eastern = ZoneInfo("America/New_York")
+        cases = [
+            (datetime(2027, 1, 2, 20, 59, 59, tzinfo=eastern), "2026-12-27", "2026-12-20"),
+            (datetime(2027, 1, 2, 21, 0, tzinfo=eastern), "2027-01-03", "2026-12-27"),
+            (datetime(2027, 1, 2, 23, 0, tzinfo=eastern), "2027-01-03", "2026-12-27"),
+            (datetime(2027, 7, 3, 21, 59, 59, tzinfo=eastern), "2027-06-27", "2027-06-20"),
+            (datetime(2027, 7, 3, 22, 0, tzinfo=eastern), "2027-07-04", "2027-06-27"),
+        ]
+        for now, current, last in cases:
+            with self.subTest(now=now), patch("bot.utils.gametime.datetime") as clock:
+                clock.now.return_value = now
+                self.assertEqual(parse_week_start(None), current)
+                self.assertEqual(parse_week_start("current"), current)
+                self.assertEqual(parse_week_start("last"), last)
+                # Quota and history window use the same week.
+                self.assertEqual(quota_week_start().isoformat(), current)
+                self.assertEqual(FREE.min_week(), (date.fromisoformat(current) - timedelta(weeks=3)).isoformat())
 
 
 class PasteTests(unittest.TestCase):

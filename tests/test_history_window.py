@@ -18,6 +18,7 @@ from discord import app_commands  # noqa: E402
 
 from bot.cogs.reports import ReportScope, Reports  # noqa: E402
 from bot.db import Database  # noqa: E402
+from bot.utils.gametime import game_today  # noqa: E402
 from bot.utils.tiers import (  # noqa: E402
     FREE,
     FULL,
@@ -32,7 +33,7 @@ TODAY = date(2026, 10, 7)  # a Wednesday; its week starts Sunday 2026-10-04
 TS = "%Y-%m-%d %H:%M:%S"
 
 # Weeks with data: this week and the 39 before it, newest first.
-THIS_WEEK = datetime.now(timezone.utc).date()
+THIS_WEEK = game_today()
 THIS_WEEK -= timedelta(days=(THIS_WEEK.weekday() + 1) % 7)
 WEEKS = [(THIS_WEEK - timedelta(weeks=i)).isoformat() for i in range(40)]
 

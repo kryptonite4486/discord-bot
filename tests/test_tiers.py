@@ -84,7 +84,9 @@ class StatusTests(unittest.TestCase):
     def test_quota_week_starts_sunday(self) -> None:
         wed = datetime(2026, 10, 7, 23, 0, tzinfo=timezone.utc)
         self.assertEqual(quota_week_start(wed).isoformat(), "2026-10-04")
-        sun = datetime(2026, 10, 4, 0, 0, tzinfo=timezone.utc)
+        before_reset = datetime(2026, 10, 4, 1, 59, tzinfo=timezone.utc)
+        self.assertEqual(quota_week_start(before_reset).isoformat(), "2026-09-27")
+        sun = datetime(2026, 10, 4, 2, 0, tzinfo=timezone.utc)
         self.assertEqual(quota_week_start(sun).isoformat(), "2026-10-04")
 
 

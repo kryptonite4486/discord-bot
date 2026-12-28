@@ -8,6 +8,8 @@ import re
 from datetime import date, datetime, timedelta
 from typing import Iterable
 
+from bot.utils.gametime import game_today
+
 WEEK_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 POWER_SUFFIX_RE = re.compile(
     r"^\s*([\d.,]+)\s*([KkMmBb])?\s*$"
@@ -18,8 +20,8 @@ NUMBER_IN_TEXT_RE = re.compile(r"[\d,.]+")
 
 
 def sunday_of(d: date | None = None) -> date:
-    """Return the Sunday (week start) for the given date."""
-    d = d or date.today()
+    """The Sunday (week start) of ``d``'s week; default: today in game time."""
+    d = d or game_today()
     return d - timedelta(days=(d.weekday() + 1) % 7)
 
 
@@ -31,6 +33,8 @@ def parse_week_start(value: str | None) -> str:
       - YYYY-MM-DD (normalized to that week's Sunday)
       - 'current' / 'this' / empty -> current week's Sunday
       - 'last' -> previous week's Sunday
+
+    Weeks roll over at the game's reset (02:00 UTC), not at midnight UTC.
     """
     if value is None or not str(value).strip():
         return sunday_of().isoformat()
@@ -39,7 +43,7 @@ def parse_week_start(value: str | None) -> str:
     if raw in {"current", "this", "now", "today"}:
         return sunday_of().isoformat()
     if raw in {"last", "prev", "previous"}:
-        return sunday_of(date.today() - timedelta(days=7)).isoformat()
+        return sunday_of(game_today() - timedelta(days=7)).isoformat()
 
     if not WEEK_RE.match(raw):
         raise ValueError(
