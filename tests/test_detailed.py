@@ -419,6 +419,7 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(bot.tree.get_commands(guild=discord.Object(id=LISTED))), 1)
         (group,) = bot.tree.get_commands(guild=discord.Object(id=GUILD))
         payload = group.to_dict(bot.tree)  # what Discord gets; checks nothing is missing
+        self.assertIsNone(payload["default_member_permissions"])  # open, like /ingest
         self.assertEqual(
             {o["name"] for o in payload["options"]},
             {"import", "alliances", "top", "trend", "growth", "player"},

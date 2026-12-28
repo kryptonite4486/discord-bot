@@ -6,10 +6,11 @@ kills, for the server's own alliance and rivals alike.
 
 The group is registered only in the servers of DETAILED_GUILD_IDS and in
 CONTROL_GUILD_ID (there for BOT_OWNER_IDS only), whatever their plan; see
-Detailed.refusal for turning that into a plan feature. Discord shows it to
-members with Manage Server unless the server changes that. The data has its
-own tables (AllianceCapture, PlayerDetail), so it never mixes with
-WeeklyMetrics, and each server has its own.
+Detailed.refusal for turning that into a plan feature. In a listed server
+every member can use it, like /ingest, unless the server limits it in
+Discord's Integrations settings. The data has its own tables (AllianceCapture,
+PlayerDetail), so it never mixes with WeeklyMetrics, and each server has its
+own.
 """
 
 from __future__ import annotations
@@ -165,7 +166,6 @@ class Detailed(commands.Cog):
     detailed = app_commands.Group(
         name="detailed",
         description="Detailed player stats of whole alliances",
-        default_permissions=discord.Permissions(manage_guild=True),
     )
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
