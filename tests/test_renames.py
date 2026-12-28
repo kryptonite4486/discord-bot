@@ -310,7 +310,7 @@ class IngestRenameTests(_DbCase):
         ) as cur:
             self.assertEqual((await cur.fetchone())["Source"], "rename")
         # A late upload of an old screenshot lands on the new name (tier 2).
-        late = await self._upload(_cog(self.db), ("GuoGilla", "Power", 56e6), kind="power")
+        late = await self._upload(_cog(self.db), ("GuoGilla", "Power", 56e6), kind="general")
         self.assertIn("🔤 matched `GuoGilla` → `IceQueen`", late)
 
     async def test_different_player_is_not_offered_again(self) -> None:

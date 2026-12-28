@@ -393,7 +393,7 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
         await self.db.close()
         self._tmp.cleanup()
 
-    async def _ingest(self, cog: Ingest, *results: OCRResult, kind: str = "power") -> str:
+    async def _ingest(self, cog: Ingest, *results: OCRResult, kind: str = "general") -> str:
         with patch("bot.cogs.ingest.extract_metrics_from_image", side_effect=list(results)):
             return await cog._process_attachments(_images(len(results)), kind, W2, "g", "c")
 
@@ -412,12 +412,25 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
     async def test_fuzzy_match_and_suggestion(self) -> None:
         summary = await self._ingest(
             _cog(self.db),
-            _result("power", ("Thunderstrik", "Power", 21e6), ("Guogila", "Power", 90e6)),
+            _result("general", ("Thunderstrik", "Power", 21e6), ("Guogila", "Power", 90e6)),
         )
         self.assertIn("🔤 matched `Thunderstrik` → `Thunderstrike`", summary)
         self.assertIn("❓ `Guogila` may be `GuoGilla`", summary)
         names = await self._names()
         self.assertEqual((names["Thunderstrike"], names["Guogila"]), (2, 1))
+
+    async def test_refused_values_are_listed_not_saved(self) -> None:
+        bad = [f"Not saved: Power for P{n}: too low" for n in range(7)]
+        summary = await self._ingest(_cog(self.db), OCRResult("general", [], "", bad))
+        self.assertIn("⚠️ nothing saved", summary)
+        self.assertIn("⚠️ Not saved: Power for P0", summary)
+        self.assertIn("…and 2 more not saved", summary)
+
+        count, notes, _ = await _cog(self.db)._ingest_pasted(
+            "g", "c", "general", "GuoGilla,24,31.0\nHaxOTeK,24,48.8M", W2
+        )
+        self.assertEqual(count, 3)
+        self.assertIn("Not saved: Power for GuoGilla", notes[0])
 
     async def test_one_to_one_across_the_whole_batch(self) -> None:
         # Per screenshot, the second image alone would fold "Guogilla" into
@@ -425,8 +438,8 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
         # first image, so "Guogilla" is another player.
         summary = await self._ingest(
             _cog(self.db),
-            _result("power", ("GuoGilla", "Power", 31e6)),
-            _result("power", ("Guogilla", "Power", 5e6)),
+            _result("general", ("GuoGilla", "Power", 31e6)),
+            _result("general", ("Guogilla", "Power", 5e6)),
         )
         self.assertNotIn("🔤", summary)
         names = await self._names()
@@ -435,8 +448,8 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
     async def test_matches_listed_once_per_batch(self) -> None:
         summary = await self._ingest(
             _cog(self.db),
-            _result("power", ("Thunderstrik", "Power", 21e6)),
-            _result("power", ("Thunderstrik", "Power", 21e6)),
+            _result("general", ("Thunderstrik", "Power", 21e6)),
+            _result("general", ("Thunderstrik", "Power", 21e6)),
         )
         self.assertEqual(summary.count("🔤 matched `Thunderstrik`"), 2)  # per-file rollup + detail
         self.assertIn("✅ 2 saved", summary)
@@ -445,7 +458,7 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
         cog = _cog(self.db, _tiers(self.db, enforced=True))
         summary = await self._ingest(
             cog,
-            _result("power", ("HaxOTEK", "Power", 48e6), ("Thunderstrik", "Power", 21e6)),
+            _result("general", ("HaxOTEK", "Power", 48e6), ("Thunderstrik", "Power", 21e6)),
         )
         self.assertIn("🔤 matched `HaxOTEK` → `HaxOTeK`", summary)  # reconcile_names
         self.assertNotIn("`Thunderstrik` →", summary)
@@ -455,7 +468,7 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_free_plan_without_misses_has_no_upsell(self) -> None:
         cog = _cog(self.db, _tiers(self.db, enforced=True))
-        summary = await self._ingest(cog, _result("power", ("HaxOTEK", "Power", 48e6)))
+        summary = await self._ingest(cog, _result("general", ("HaxOTEK", "Power", 48e6)))
         self.assertNotIn("🔒", summary)
 
     async def test_paid_plan_and_unenforced_tiers_get_matching(self) -> None:
@@ -466,14 +479,14 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
         )
         for cog in (_cog(self.db, tiers), _cog(self.db, _tiers(self.db, enforced=False))):
             with self.subTest(enforced=cog.bot.tiers.enforced):
-                summary = await self._ingest(cog, _result("power", ("Thunderstrik", "Power", 21e6)))
+                summary = await self._ingest(cog, _result("general", ("Thunderstrik", "Power", 21e6)))
                 self.assertIn("🔤 matched `Thunderstrik` → `Thunderstrike`", summary)
                 self.assertNotIn("🔒", summary)
 
     async def test_usage_counters(self) -> None:
         await self._ingest(
             _cog(self.db),
-            _result("power", ("Thunderstrik", "Power", 21e6), ("Guogila", "Power", 90e6)),
+            _result("general", ("Thunderstrik", "Power", 21e6), ("Guogila", "Power", 90e6)),
         )
         usage = await self.db.usage_by_guild("2000-01-01")
         self.assertEqual((usage["g"]["names_auto"], usage["g"]["names_suggested"]), (1, 1))
@@ -504,7 +517,7 @@ class IngestMatchingTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(
             self.db, "upsert_metrics", side_effect=RuntimeError("disk full")
         ), self.assertLogs("bot.cogs.ingest", "ERROR"):
-            summary = await self._ingest(cog, _result("power", ("GuoGilla", "Power", 31e6)))
+            summary = await self._ingest(cog, _result("general", ("GuoGilla", "Power", 31e6)))
         self.assertIn("❌ 1 failed", summary)
         self.assertIn("**Saving failed**: `disk full`", summary)
 

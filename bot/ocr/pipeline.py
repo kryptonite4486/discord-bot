@@ -13,7 +13,10 @@ from bot.config import LEADERBOARD_DATASETS, MEMBER_CARD_DATASETS
 log = logging.getLogger(__name__)
 
 # Keep in sync with bot.config.DATASET_KINDS.
-DatasetKind = Literal["versus", "tech", "general", "power", "arena", "kills"]
+DatasetKind = Literal["versus", "tech", "general", "arena", "kills"]
+
+# Starts each warning about a row whose value was refused.
+NOT_SAVED = "Not saved: "
 
 
 @dataclass
@@ -78,12 +81,11 @@ def extract_metrics_from_image(
       - versus -> VersusPoints
       - tech -> TechContribution
       - general -> HQLevel + Power
-      - power -> Power (leaderboard-style values)
       - kills -> Kills (leaderboard-style values)
       - arena -> ArenaPower (member cards, same layout as general)
 
-    Screens of the same layout are indistinguishable (general vs arena, power
-    vs kills), so the caller must always say which one a screenshot is.
+    Screens of the same layout are indistinguishable (general vs arena), so
+    the caller must always say which one a screenshot is.
 
     ``roster``: the channel's known players to put in the prompt
     (OCR_ROSTER_HINTS); None or empty sends the plain prompt.

@@ -86,8 +86,10 @@ Week args accept `YYYY-MM-DD`, `current`, or `last` (normalized to Sunday).
 Discord allows ~10 attachments per message; use `/ingest zip` or `/ingest batch`
 for larger sets. Zip uploads are bound by your server's file size limit.
 
-Every image import needs a **dataset**: versus, tech, general, power, arena or kills.
-Lookalike screens: General vs Arena (member cards) and Power vs Kills (leaderboards).
+Every image import needs a **dataset**: versus, tech, general, arena or kills.
+Power comes from General (member cards); the in-game Power leaderboard isn't imported.
+Lookalike screens: General vs Arena (member cards).
+Values that lost their K/M/B (65.4 for 65.4M) or Power under 1M are not saved (⚠️).
 The bot flags (🚩) likely mistakes: Arena Power above total Power in the same week
 (misread) or equal to it for many players (mix-up), Power collapsing or jumping
 5x+ week over week (e.g. a dropped decimal), or Kills going down or jumping 5x+.

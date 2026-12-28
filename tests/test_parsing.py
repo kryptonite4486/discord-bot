@@ -18,6 +18,7 @@ from bot.utils.parsing import (  # noqa: E402
     chunk_fenced_md,
     chunk_message,
     format_value,
+    parse_metric_value,
     parse_numeric_value,
     parse_pasted_rows,
     parse_week_start,
@@ -36,6 +37,48 @@ class ParseNumericTests(unittest.TestCase):
         self.assertAlmostEqual(parse_numeric_value("65.4M"), 65_400_000.0, places=3)
         self.assertAlmostEqual(parse_numeric_value("50.0M"), 50_000_000.0, places=3)
         self.assertAlmostEqual(parse_numeric_value("1.2K"), 1200.0, places=3)
+
+
+class ParseMetricTests(unittest.TestCase):
+    def test_real_values_pass(self) -> None:
+        for metric, raw, expected in (
+            ("Power", "65.4M", 65_400_000),
+            ("Power", "152.0M", 152_000_000),
+            ("ArenaPower", "3.9M", 3_900_000),
+            ("Power", "112,257,938", 112_257_938),
+            ("Power", 65400000.0, 65_400_000),
+            ("VersusPoints", "167,040", 167_040),
+            ("VersusPoints", "73.7M", 73_700_000),
+            ("VersusPoints", "96", 96),
+            ("VersusPoints", "0", 0),
+            ("TechContribution", "1.2K", 1_200),
+            ("Kills", 213, 213),
+            ("HQLevel", 24, 24),
+        ):
+            with self.subTest(metric=metric, raw=raw):
+                self.assertEqual(parse_metric_value(metric, raw), expected)
+
+    def test_lost_suffix_refused(self) -> None:
+        for metric, raw in (
+            ("Power", 10.5),
+            ("Power", "208.9"),
+            ("VersusPoints", "73.7"),
+            ("VersusPoints", 39.0),  # was "39.0M"
+            ("VersusPoints", "39.0"),
+            ("VersusPoints", "65,4"),
+            ("Kills", "1.5"),
+        ):
+            with self.subTest(metric=metric, raw=raw), self.assertRaisesRegex(
+                ValueError, "suffix"
+            ):
+                parse_metric_value(metric, raw)
+
+    def test_low_power_refused(self) -> None:
+        for metric, raw in (("Power", "167.4K"), ("Power", 152), ("ArenaPower", "29")):
+            with self.subTest(metric=metric, raw=raw), self.assertRaisesRegex(
+                ValueError, "under 1M"
+            ):
+                parse_metric_value(metric, raw)
 
 
 class WeekTests(unittest.TestCase):

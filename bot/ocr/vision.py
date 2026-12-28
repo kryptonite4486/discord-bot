@@ -14,12 +14,13 @@ from typing import Any
 
 from bot.config import LEADERBOARD_DATASETS, MEMBER_CARD_DATASETS
 from bot.ocr.pipeline import (
+    NOT_SAVED,
     DatasetKind,
     ExtractedMetric,
     OCRResult,
     relabel_member_cards,
 )
-from bot.utils.parsing import parse_numeric_value
+from bot.utils.parsing import parse_metric_value
 
 log = logging.getLogger(__name__)
 
@@ -83,7 +84,7 @@ def _prompt_for_kind(kind: DatasetKind, roster: Sequence[str] | None = None) -> 
         return _roster_prompt_for_kind(kind, roster)
     if kind in MEMBER_CARD_DATASETS:
         # Ask for the power text verbatim: models converting "8.3M" themselves
-        # tend to drop the decimal (83000000). parse_numeric_value converts.
+        # tend to drop the decimal (83000000). parse_metric_value converts.
         return (
             "You are extracting structured data from a mobile game member-list screenshot.\n"
             "Read every visible player card.\n"
@@ -101,8 +102,8 @@ def _prompt_for_kind(kind: DatasetKind, roster: Sequence[str] | None = None) -> 
         f"Read every visible ranked player row and their {metric_hint}.\n"
         "Return ONLY a JSON array (no markdown fences, no commentary) of objects with keys:\n"
         '  "player" (string name, strip alliance tags like [TAG] if present),\n'
-        '  "value" (numeric score; strip commas; accept K/M/B suffixes).\n'
-        "Example: [{\"player\":\"Alice\",\"value\":167040}]\n"
+        + _VALUE_KEY
+        + 'Example: [{"player":"Alice","value":"167,040"}]\n'
         "If a row is unreadable, skip it. Do not invent players."
     )
 
@@ -110,9 +111,15 @@ def _prompt_for_kind(kind: DatasetKind, roster: Sequence[str] | None = None) -> 
 _METRIC_HINTS = {
     "versus": "versus / VS points",
     "tech": "tech contribution points",
-    "power": "power values",
     "kills": "total kill counts",
 }
+
+# Verbatim, like the member cards' power: asked for a number, the model turned
+# "50.0M" into 50.0. parse_metric_value converts.
+_VALUE_KEY = (
+    '  "value" (the number copied exactly as displayed, as a string,\n'
+    '           including commas, any decimal point and K/M/B suffix, e.g. "65.4M").\n'
+)
 
 # The roster prompt's two name fields. "read" is what the deterministic
 # matcher works from; "player" is only the model's claim (plan Part 2, tier 4).
@@ -157,9 +164,9 @@ def _roster_prompt_for_kind(kind: DatasetKind, roster: Sequence[str]) -> str:
         + "Return ONLY a JSON array (no markdown fences, no commentary) with one object\n"
         "per row, with keys:\n"
         + _ROSTER_NAME_KEYS
-        + '  "value" (numeric score; strip commas; accept K/M/B suffixes).\n'
-        'Example: [{"read":"Alice","player":"Alice","value":167040},'
-        '{"read":"NewGuy","player":null,"value":9050}]\n'
+        + _VALUE_KEY
+        + 'Example: [{"read":"Alice","player":"Alice","value":"167,040"},'
+        '{"read":"NewGuy","player":null,"value":"9,050"}]\n'
         "If a row is unreadable, skip it. " + _ROSTER_RULES
     )
 
@@ -265,6 +272,7 @@ def _rows_to_metrics(
     no_read = 0
 
     if kind in MEMBER_CARD_DATASETS:
+        power_metric = MEMBER_CARD_DATASETS[kind]
         for row in rows:
             player, read, claim = _row_names(row, known)
             if not player:
@@ -278,26 +286,26 @@ def _rows_to_metrics(
                         ExtractedMetric(
                             player,
                             "HQLevel",
-                            parse_numeric_value(hq_raw),
+                            parse_metric_value("HQLevel", hq_raw),
                             read_name=read,
                             model_match=claim,
                         )
                     )
                 except ValueError as exc:
-                    warnings.append(f"Bad HQ for {player}: {exc}")
+                    warnings.append(f"{NOT_SAVED}HQLevel for {player}: {exc}")
             if power_raw is not None:
                 try:
                     metrics.append(
                         ExtractedMetric(
                             player,
                             "Power",
-                            parse_numeric_value(power_raw),
+                            parse_metric_value(power_metric, power_raw),
                             read_name=read,
                             model_match=claim,
                         )
                     )
                 except ValueError as exc:
-                    warnings.append(f"Bad Power for {player}: {exc}")
+                    warnings.append(f"{NOT_SAVED}{power_metric} for {player}: {exc}")
         if no_read:
             log.warning('Vision reply gave %d card(s) without a "read" name', no_read)
         return relabel_member_cards(metrics, kind), warnings
@@ -317,13 +325,13 @@ def _rows_to_metrics(
                 ExtractedMetric(
                     player,
                     metric_type,
-                    parse_numeric_value(value_raw),
+                    parse_metric_value(metric_type, value_raw),
                     read_name=read,
                     model_match=claim,
                 )
             )
         except ValueError as exc:
-            warnings.append(f"Bad value for {player}: {exc}")
+            warnings.append(f"{NOT_SAVED}{metric_type} for {player}: {exc}")
     if no_read:
         log.warning('Vision reply gave %d row(s) without a "read" name', no_read)
     return metrics, warnings
@@ -499,7 +507,7 @@ def extract_metrics_via_vision(
         dedup[(m.player_name.lower(), m.metric_type)] = m
     metrics = list(dedup.values())
 
-    if not metrics:
+    if not metrics and not row_warnings:
         warnings.append(
             "No player metrics parsed from vision model. "
             "Try a tighter crop or check the dataset type."

@@ -44,7 +44,6 @@ from bot.ocr.pipeline import VisionOCR, extract_metrics_from_image  # noqa: E402
 
 # Sample screenshot -> dataset kind (the caller always names the kind).
 SAMPLES: tuple[tuple[str, str], ...] = (
-    ("samples/power_leaderboard.png", "power"),
     ("samples/versus_leaderboard.png", "versus"),
     ("samples/kills_leaderboard.webp", "kills"),
     ("samples/general_members.png", "general"),

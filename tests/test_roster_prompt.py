@@ -38,7 +38,7 @@ def _roster_line(prompt: str) -> list[str]:
 
 class PromptTests(unittest.TestCase):
     def test_roster_embedded_as_json_with_odd_characters(self) -> None:
-        for kind in ("power", "versus", "tech", "kills", "general", "arena"):
+        for kind in ("versus", "tech", "kills", "general", "arena"):
             with self.subTest(kind=kind):
                 prompt = _prompt_for_kind(kind, ODD_NAMES)
                 self.assertEqual(_roster_line(prompt), ODD_NAMES)
@@ -55,7 +55,7 @@ class PromptTests(unittest.TestCase):
         self.assertNotIn('"value"', prompt)
 
     def test_no_roster_keeps_plain_prompt(self) -> None:
-        for kind in ("power", "general"):
+        for kind in ("kills", "general"):
             with self.subTest(kind=kind):
                 plain = _prompt_for_kind(kind)
                 self.assertEqual(_prompt_for_kind(kind, None), plain)
@@ -70,9 +70,9 @@ ROSTER = ["Alice", "GuoGilla", "Bob"]
 class ParseTests(unittest.TestCase):
     def test_read_is_the_name_and_player_the_claim(self) -> None:
         rows = [{"read": "Guogila", "player": "GuoGilla", "value": 5}]
-        (m,), _ = _rows_to_metrics(rows, kind="power", roster=ROSTER)
+        (m,), _ = _rows_to_metrics(rows, kind="kills", roster=ROSTER)
         self.assertEqual((m.player_name, m.read_name, m.model_match), ("Guogila", "Guogila", "GuoGilla"))
-        self.assertEqual((m.metric_type, m.value), ("Power", 5.0))
+        self.assertEqual((m.metric_type, m.value), ("Kills", 5.0))
 
     def test_claims_outside_the_roster_or_null_are_no_claim(self) -> None:
         rows = [
@@ -81,14 +81,14 @@ class ParseTests(unittest.TestCase):
             {"read": "Other", "player": "null", "value": 3},
             {"read": "Alyce", "value": 4},  # no player key at all
         ]
-        metrics, _ = _rows_to_metrics(rows, kind="power", roster=ROSTER)
+        metrics, _ = _rows_to_metrics(rows, kind="kills", roster=ROSTER)
         self.assertEqual([m.player_name for m in metrics], ["Guogila", "NewGuy", "Other", "Alyce"])
         self.assertEqual([m.model_match for m in metrics], [None] * 4)
 
     def test_missing_read_falls_back_without_a_claim(self) -> None:
         rows = [{"player": "Alice", "value": 7}, {"name": "Stranger", "value": 8}]
         with self.assertLogs("bot.ocr.vision", "WARNING") as logs:
-            metrics, _ = _rows_to_metrics(rows, kind="power", roster=ROSTER)
+            metrics, _ = _rows_to_metrics(rows, kind="kills", roster=ROSTER)
         self.assertIn('2 row(s) without a "read" name', logs.output[0])
         self.assertEqual([m.player_name for m in metrics], ["Alice", "Stranger"])
         # No independent read: nothing for tier 4 to validate.
@@ -123,7 +123,7 @@ class VisionCallTests(unittest.TestCase):
     def _extract(self, reply: str, roster):
         with patch.object(vision, "_chat_completions", return_value=reply) as chat:
             result = vision.extract_metrics_via_vision(
-                self.image, kind="power", base_url="http://x/v1", model="m", roster=roster
+                self.image, kind="kills", base_url="http://x/v1", model="m", roster=roster
             )
         return result, chat.call_args.kwargs
 
@@ -150,7 +150,7 @@ class VisionCallTests(unittest.TestCase):
     def test_pipeline_passes_the_roster(self) -> None:
         ocr = VisionOCR(base_url="http://x/v1", model="m")
         with patch.object(vision, "_chat_completions", return_value="[]") as chat:
-            extract_metrics_from_image(self.image, kind="power", ocr=ocr, roster=["Alice"])
+            extract_metrics_from_image(self.image, kind="kills", ocr=ocr, roster=["Alice"])
         self.assertEqual(_roster_line(chat.call_args.kwargs["prompt"]), ["Alice"])
 
 
@@ -252,7 +252,7 @@ class IngestWiringTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(cog, "_ocr_attachment", side_effect=ocr), patch.object(
             cog, "_save_result", AsyncMock(return_value=("", 0, set(), []))
         ):
-            await cog._process_attachments(_images(3), "power", "2026-10-11", "g", "c")
+            await cog._process_attachments(_images(3), "general", "2026-10-11", "g", "c")
         return db.roster_for_prompt, seen
 
     async def test_fetched_once_per_batch_when_flag_and_feature_on(self) -> None:
@@ -296,11 +296,11 @@ class EndToEndTests(unittest.IsolatedAsyncioTestCase):
     async def test_model_claim_reaches_tier_4(self) -> None:
         reply = json.dumps(
             [
-                {"read": "Guogila", "player": "GuoGilla", "value": 31_000_000},
+                {"read": "Guogila", "player": "GuoGilla", "power": "31.0M"},
                 # A claim the model can't back up with its own read: ignored.
-                {"read": "Newcomer", "player": "Thunderstrike", "value": 5_000_000},
+                {"read": "Newcomer", "player": "Thunderstrike", "power": "5.0M"},
                 # A hallucinated name that isn't in the roster: no claim.
-                {"read": "Stranger", "player": "Ghost", "value": 4_000_000},
+                {"read": "Stranger", "player": "Ghost", "power": "4.0M"},
             ]
         )
         cog = Ingest(SimpleNamespace(settings=_settings(True), db=self.db))  # type: ignore[arg-type]
@@ -315,7 +315,7 @@ class EndToEndTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(vision, "_chat_completions", return_value=reply) as chat, patch(
             "bot.cogs.ingest.match_names", side_effect=spy
         ):
-            summary = await cog._process_attachments(_images(1), "power", W2, "g", "c")
+            summary = await cog._process_attachments(_images(1), "general", W2, "g", "c")
 
         self.assertEqual(
             _roster_line(chat.call_args.kwargs["prompt"]), ["GuoGilla", "Thunderstrike"]

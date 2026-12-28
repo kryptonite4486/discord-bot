@@ -964,6 +964,8 @@ def main(argv: list[str] | None = None) -> int:
     cache_dir = cache_arg if cache_arg.is_absolute() else ROOT / cache_arg
     reads: dict[str, list[ReadRow] | None] = {}
     if args.record or args.live:
+        from bot.config import DATASET_KINDS
+
         if args.env:
             from dotenv import load_dotenv
 
@@ -973,6 +975,11 @@ def main(argv: list[str] | None = None) -> int:
         if prompt_roster:
             print(f"Roster in the prompt: {len(prompt_roster)} names")
         for sample in samples:
+            if sample.kind not in DATASET_KINDS:
+                # No longer an upload dataset (power), so it can't be re-read;
+                # its recorded names are still worth matching.
+                reads[sample.stem] = load_cached_reads(cache_dir, sample)
+                continue
             try:
                 data = run_ocr(sample, ocr, prompt_roster)
             except Exception as exc:  # noqa: BLE001  (report every failure, keep going)
