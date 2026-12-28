@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from datetime import date
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -312,9 +313,11 @@ class EndToEndTests(unittest.IsolatedAsyncioTestCase):
             calls.append((kwargs["model_matches"], out))
             return out
 
+        # The roster window counts back from today; pin it to the test's weeks.
+        roster_then = partial(self.db.roster_for_prompt, as_of=AS_OF)
         with patch.object(vision, "_chat_completions", return_value=reply) as chat, patch(
             "bot.cogs.ingest.match_names", side_effect=spy
-        ):
+        ), patch.object(self.db, "roster_for_prompt", roster_then):
             summary = await cog._process_attachments(_images(1), "general", W2, "g", "c")
 
         self.assertEqual(
