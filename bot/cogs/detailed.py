@@ -282,7 +282,7 @@ class Detailed(commands.Cog):
                 tiers.release_ocr(guild_id, reserved)
                 await interaction.followup.send(
                     f"This zip has {len(images)} images, but only {max(0, limit - used)} of "
-                    f"this server's {limit} weekly screenshots are left (resets Sunday UTC). "
+                    f"this server's {limit} weekly screenshots are left (resets Sunday 02:00 UTC). "
                     "Nothing was imported.",
                     ephemeral=True,
                 )

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Sequence
 
 import aiosqlite
 
 from bot.config import METRIC_TYPES
+from bot.utils.gametime import game_today
 
 if TYPE_CHECKING:
     from bot.ocr.detailed import AllianceSummary, PlayerDetails
@@ -170,10 +171,10 @@ CREATE TABLE IF NOT EXISTS EntitlementReminder (
     PRIMARY KEY (EntitlementId, Stage, EndsAt)
 );
 
--- Per-server usage, one row per UTC day and measure (see USAGE_KINDS).
+-- Per-server usage, one row per game day and measure (see USAGE_KINDS).
 CREATE TABLE IF NOT EXISTS UsageLedger (
     GuildId TEXT NOT NULL,
-    Day     TEXT NOT NULL,  -- UTC YYYY-MM-DD
+    Day     TEXT NOT NULL,  -- game day (UTC-2) YYYY-MM-DD
     Kind    TEXT NOT NULL,
     Amount  REAL NOT NULL DEFAULT 0,
     PRIMARY KEY (GuildId, Day, Kind)
@@ -719,9 +720,9 @@ class Database:
         the last ``weeks`` weeks, most recently seen first, up to ``cap``
         names in total (an alliance holds 100, which leaves room for recent
         leavers). Weeks are compared by WeekStart, relative to ``as_of``
-        (today, UTC, by default).
+        (today, game time, by default).
         """
-        as_of = as_of or datetime.now(timezone.utc).date()
+        as_of = as_of or game_today()
         channel_id = str(channel_id)
         since = (as_of - timedelta(weeks=weeks)).isoformat()
         card_since = (as_of - timedelta(days=card_days)).isoformat()
@@ -1946,7 +1947,7 @@ class Database:
     async def add_usage(
         self, guild_id: str, day: str, amounts: dict[str, float]
     ) -> None:
-        """Add to a server's usage counters for one UTC day."""
+        """Add to a server's usage counters for one game day (game_today)."""
         unknown = set(amounts) - set(USAGE_KINDS)
         if unknown:
             raise ValueError(f"Invalid usage kind(s): {sorted(unknown)}")

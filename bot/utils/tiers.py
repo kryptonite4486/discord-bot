@@ -22,6 +22,8 @@ from datetime import date, datetime, timedelta, timezone
 
 from discord import app_commands
 
+from bot.utils.gametime import game_today
+
 log = logging.getLogger(__name__)
 
 # Features gated by tier. Only features that exist in the bot are listed;
@@ -59,7 +61,7 @@ class TierPolicy:
         """Oldest week start (Sunday, ISO) reports may show; None = no limit."""
         if self.history_weeks is None:
             return None
-        start = quota_week_start_of(today or datetime.now(timezone.utc).date())
+        start = quota_week_start_of(today or game_today())
         return (start - timedelta(weeks=self.history_weeks - 1)).isoformat()
 
 
@@ -134,8 +136,8 @@ def channel_allowed(channel_id: str, tracked: list[str], policy: TierPolicy) -> 
 
 
 def quota_week_start(now: datetime | None = None) -> date:
-    """Sunday (UTC) that starts the current OCR quota week."""
-    return quota_week_start_of((now or datetime.now(timezone.utc)).date())
+    """Sunday (game time) that starts the current OCR quota week."""
+    return quota_week_start_of(game_today(now))
 
 
 def quota_week_start_of(day: date) -> date:

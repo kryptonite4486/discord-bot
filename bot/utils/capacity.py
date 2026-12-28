@@ -34,7 +34,7 @@ MIN_ACTIVE_DAYS_FOR_ESTIMATE = 7
 
 @dataclass(frozen=True)
 class UsageStats:
-    """What the ledger says about a window of UTC days."""
+    """What the ledger says about a window of game days."""
 
     days: int
     images: float

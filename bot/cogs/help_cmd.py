@@ -83,6 +83,7 @@ Help
 ```
 
 Week args accept `YYYY-MM-DD`, `current`, or `last` (normalized to Sunday).
+Weeks start at the game's Sunday reset (02:00 UTC: 9 PM EST / 10 PM EDT Saturday).
 Discord allows ~10 attachments per message; use `/ingest zip` or `/ingest batch`
 for larger sets. Zip uploads are bound by your server's file size limit.
 

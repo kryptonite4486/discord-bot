@@ -77,7 +77,7 @@ def format_premium(
     lines = [
         plan,
         f"Screenshots this week: **{used} / {limit}** "
-        f"(week started {quota_week_start().isoformat()}, resets Sunday UTC)",
+        f"(week started {quota_week_start().isoformat()}, resets Sunday 02:00 UTC)",
     ]
     if channels is not None:
         lines.append(f"Channels with data: **{channels} / {_channel_cap(policy)}**")

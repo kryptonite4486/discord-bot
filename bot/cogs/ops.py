@@ -37,6 +37,7 @@ from bot.utils.capacity import (
 from bot.utils.command_sync import sync_commands, sync_control_guild
 from bot.utils.export import build_export, upload_limit
 from bot.utils.fair_queue import LEVEL_NAMES, GuildQueueState
+from bot.utils.gametime import game_today
 from bot.utils.gift_codes import code_hint, generate_code, hash_code, normalize_code
 from bot.utils.health import format_health_report, utc_now
 from bot.utils.report_channel import ReportChannelUnavailable, send_to_report_channel
@@ -190,7 +191,7 @@ def format_usage_report(
         for k, v in u.items():
             totals[k] = totals.get(k, 0.0) + v
     lines = [
-        f"**OCR usage, last {days} day(s)** (UTC days)",
+        f"**OCR usage, last {days} day(s)** (game days, from 02:00 UTC)",
         "```",
         f"{'Server':<22} {'Batch':>5} {'Images':>6} {'Fail':>5} {'OCR min':>7} "
         f"{'s/img':>6} {'Wait':>6}",
@@ -231,7 +232,7 @@ def format_capacity_report(
     share_source: str,
 ) -> str:
     """Markdown capacity report: measured OCR cost and demand, then the estimate."""
-    lines = [f"**OCR capacity, last {stats.days} day(s)** (UTC days)"]
+    lines = [f"**OCR capacity, last {stats.days} day(s)** (game days, from 02:00 UTC)"]
     if stats.images:
         fail = stats.failure_rate or 0.0
         lines.append(
@@ -1155,7 +1156,7 @@ class Ops(commands.Cog):
         days: app_commands.Range[int, 1, 90] = 7,
     ) -> None:
         await interaction.response.defer(ephemeral=True)
-        since = (datetime.now(timezone.utc).date() - timedelta(days=days - 1)).isoformat()
+        since = (game_today() - timedelta(days=days - 1)).isoformat()
         by_guild = await self.bot.db.usage_by_guild(since)
         by_day = await self.bot.db.usage_by_day(since, "ocr_images")
         names = {str(g.id): g.name for g in self.bot.guilds}
@@ -1210,7 +1211,7 @@ class Ops(commands.Cog):
         seconds_per_image: app_commands.Range[float, 0.1, 600.0] | None = None,
     ) -> None:
         await interaction.response.defer(ephemeral=True)
-        today = datetime.now(timezone.utc).date()
+        today = game_today()
         first = today - timedelta(days=days - 1)
         since = first.isoformat()
         daily: dict[str, dict[str, float]] = {}

@@ -247,9 +247,9 @@ class CapacityCommandTests(unittest.IsolatedAsyncioTestCase):
         return sent[0]
 
     async def test_reads_ledger_and_estimates(self) -> None:
-        from datetime import datetime, timezone
+        from bot.utils.gametime import game_today
 
-        today = datetime.now(timezone.utc).date().isoformat()
+        today = game_today().isoformat()
         await self.db.add_usage(
             "1", today,
             {"ocr_batches": 2, "ocr_images": 40, "ocr_seconds": 400, "ocr_wait_seconds": 30, "ocr_failed": 2},
