@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -191,7 +192,7 @@ class _Ingest:
         self.usage.append(kwargs)
 
 
-class ImportTests(DbCase):
+class ImportCase(DbCase):
     """From zip bytes to stored rows, with the model's replies keyed by file."""
 
     async def _import(self, replies: dict[str, dict | Exception], *, week=WEEK1, tag=None) -> str:
@@ -217,6 +218,8 @@ class ImportTests(DbCase):
                 self.ingest, images, notes, "g", week, tag=tag
             )
 
+
+class ImportTests(ImportCase):
     async def test_imports_an_alliance(self) -> None:
         text = await self._import({"001_alliance.jpg": ALLIANCE, "002_r5.jpg": GOOD})
         self.assertIn("saved **1** of 97 members", text)
@@ -422,11 +425,152 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(payload["default_member_permissions"])  # open, like /ingest
         self.assertEqual(
             {o["name"] for o in payload["options"]},
-            {"import", "alliances", "top", "trend", "growth", "player"},
+            {"import", "alliances", "top", "trend", "growth", "player", "rename"},
         )
         for command in payload["options"]:
             for item in [command, *command["options"]]:
                 self.assertLessEqual(len(item["description"]), 100, item["name"])
+
+
+class RenameTests(ImportCase):
+    """/detailed rename, and what later imports make of the names."""
+
+    async def _names(self, week: str) -> list[str]:
+        rows = await self.db.detailed_players("g", since=week, until=week)
+        return sorted(r["player"] for r in rows)
+
+    async def _zip(self, *names: str, week: str = WEEK1) -> str:
+        return await self._import(
+            {"001_alliance.jpg": ALLIANCE,
+             **{f"{i:03}_r1.jpg": {**GOOD, "player": n} for i, n in enumerate(names, 2)}},
+            week=week,
+        )
+
+    async def test_correction_sticks(self) -> None:
+        # Real misreads: (as read, as shown in the game).
+        for read, shown in (
+            ("Rmse", "Rmsoe"), ("Thunder88", "Thander88"),
+            ("Ne194", "Nel94"), ("SIMOO", "S I M OO"),
+        ):
+            with self.subTest(read=read):
+                await self.db.purge_guild("g")
+                await self._zip(read)
+                self.assertEqual(await self.db.rename_detailed("g", "BNG", read, shown), 1)
+                self.assertEqual(await self._names(WEEK1), [shown])
+                # The same misreading, in the same week and the next.
+                await self._zip(read)
+                text = await self._zip(read, week=WEEK2)
+                self.assertIn(f"{read} → {shown}", text)
+                self.assertEqual(await self._names(WEEK1), [shown])
+                self.assertEqual(await self._names(WEEK2), [shown])
+                # Read correctly after all.
+                await self._zip(shown, week="2027-01-03")
+                self.assertEqual(await self._names("2027-01-03"), [shown])
+
+    async def test_correction_outlives_the_matchers_window(self) -> None:
+        await self._zip("Rmse")
+        await self.db.rename_detailed("g", "BNG", "Rmse", "Rmsoe")
+        await self._zip("Rmse", week="2027-12-26")
+        self.assertEqual(await self._names("2027-12-26"), ["Rmsoe"])
+
+    async def test_both_names_in_one_zip_stay_apart(self) -> None:
+        await self._zip("Rmse")
+        await self.db.rename_detailed("g", "BNG", "Rmse", "Rmsoe")
+        text = await self._zip("Rmse", "Rmsoe", week=WEEK2)
+        self.assertEqual(await self._names(WEEK2), ["Rmse", "Rmsoe"])
+        self.assertIn("Rmse may be Rmsoe", text)
+
+    async def test_refuses_two_players_in_one_week(self) -> None:
+        await self.db.save_detailed("g", WEEK1, _summary(), [_details("Ann"), _details("Bob", 2)])
+        with self.assertRaisesRegex(ValueError, WEEK1):
+            await self.db.rename_detailed("g", "BNG", "Ann", "Bob")
+        with self.assertRaisesRegex(ValueError, "No player"):
+            await self.db.rename_detailed("g", "BNG", "ann", "Anne")
+        self.assertEqual(await self._names(WEEK1), ["Ann", "Bob"])
+        self.assertEqual(await self.db.detailed_aliases("g", "BNG"), {})
+
+    async def test_joins_split_weeks_only_in_that_alliance(self) -> None:
+        await self.db.save_detailed("g", WEEK1, _summary(), [_details("Rmse")])
+        await self.db.save_detailed("g", WEEK2, _summary(), [_details("Rmsoe")])
+        await self.db.save_detailed("g", WEEK1, _summary("X7X"), [_details("Rmse")])
+        await self.db.save_detailed("other", WEEK1, _summary(), [_details("Rmse")])
+        await self.db.rename_detailed("g", "BNG", "Rmse", "Rmsoe")
+        rows = {(r["week"], r["tag"], r["player"]) for r in await self.db.detailed_players("g")}
+        self.assertEqual(rows, {
+            (WEEK1, "BNG", "Rmsoe"), (WEEK2, "BNG", "Rmsoe"), (WEEK1, "X7X", "Rmse"),
+        })
+        self.assertEqual((await self.db.detailed_players("other"))[0]["player"], "Rmse")
+        self.assertEqual(await self.db.detailed_aliases("g", "X7X"), {})
+
+    async def test_second_rename_and_undo(self) -> None:
+        await self.db.save_detailed("g", WEEK1, _summary(), [_details("A1")])
+        await self.db.rename_detailed("g", "BNG", "A1", "B2")
+        await self.db.rename_detailed("g", "BNG", "B2", "C3")
+        self.assertEqual(await self.db.detailed_aliases("g", "BNG"), {"A1": "C3", "B2": "C3"})
+        await self.db.rename_detailed("g", "BNG", "C3", "A1")
+        self.assertEqual(await self.db.detailed_aliases("g", "BNG"), {"B2": "A1", "C3": "A1"})
+
+    async def test_corrections_deleted_with_the_server(self) -> None:
+        for wipe in (self.db.delete_guild_data, self.db.purge_guild):
+            await self.db.save_detailed("g", WEEK1, _summary(), [_details("Ann")])
+            await self.db.rename_detailed("g", "BNG", "Ann", "Anne")
+            await wipe("g")
+            self.assertEqual(await self.db.detailed_aliases("g", "BNG"), {})
+
+    async def test_command(self) -> None:
+        guild = str(GUILD)
+        await self.db.save_detailed(guild, WEEK1, _summary(), [_details("Rmse"), _details("Bob", 2)])
+        backups = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, backups)
+        bot = SimpleNamespace(
+            db=self.db, backups_enabled=True,
+            settings=SimpleNamespace(backup_dir=backups, backup_keep=3),
+        )
+        c = cog.Detailed(bot)
+        send = AsyncMock()
+        inter = SimpleNamespace(
+            guild_id=GUILD, channel=None, user=SimpleNamespace(id=OWNER),
+            namespace=SimpleNamespace(alliance="bng"),
+            response=SimpleNamespace(defer=AsyncMock()), followup=SimpleNamespace(send=send),
+        )
+        rename = c.detailed_rename.callback
+        for old, new, expected in (
+            ("nobody", "X", "No player nobody"), ("Rmse", "Bob", "Nothing changed"),
+            ("Rmse", " Rmse ", "the same"), ("Rmse", " ", "correct name"),
+        ):
+            with self.subTest(old=old, new=new), self.assertRaisesRegex(ValueError, expected):
+                await rename(c, inter, "bng", old, new)
+        self.assertEqual(list(backups.iterdir()), [])  # refused before any backup
+        self.assertEqual(
+            [ch.value for ch in await c._stored_name_choices(inter, "rm")], ["Rmse"]
+        )
+        await rename(c, inter, "bng", "Rmse", "Rmsoe")
+        text = send.await_args.args[0]
+        self.assertIn("Renamed Rmse → Rmsoe", text)
+        self.assertIn("Backup saved first", text)
+        self.assertEqual(len(list(backups.iterdir())), 1)
+        # A failed backup cancels it.
+        with patch.object(cog, "create_backup", AsyncMock(side_effect=OSError("full"))), \
+                self.assertLogs("bot.cogs.detailed", "ERROR"):
+            await rename(c, inter, "BNG", "Rmsoe", "Other")
+        self.assertIn("Rename cancelled", send.await_args.args[0])
+        names = {r["player"] for r in await self.db.detailed_players(guild)}
+        self.assertEqual(names, {"Rmsoe", "Bob"})
+
+    async def test_admins_only(self) -> None:
+        (check,) = cog.Detailed.detailed_rename.checks
+        for admin in (True, False):
+            inter = SimpleNamespace(permissions=discord.Permissions(administrator=admin))
+            with self.subTest(admin=admin):
+                if admin:
+                    self.assertTrue(check(inter))
+                    continue
+                with self.assertRaises(discord.app_commands.MissingPermissions) as caught:
+                    check(inter)
+                reply = AsyncMock()
+                inter.response = SimpleNamespace(is_done=lambda: False, send_message=reply)
+                await cog.Detailed(None).cog_app_command_error(inter, caught.exception)
+                self.assertIn("Only server admins", reply.await_args.args[0])
 
 
 class CommandTests(DbCase):

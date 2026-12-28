@@ -8,8 +8,9 @@ The group is registered only in the servers of DETAILED_GUILD_IDS and in
 CONTROL_GUILD_ID (there for BOT_OWNER_IDS only), whatever their plan; see
 Detailed.refusal for turning that into a plan feature. In a listed server
 every member can use it, like /ingest, unless the server limits it in
-Discord's Integrations settings. The data has its own tables (AllianceCapture,
-PlayerDetail), so it never mixes with WeeklyMetrics, and each server has its
+Discord's Integrations settings; only rename needs Administrator, like
+/admin rename-player. The data has its own tables (AllianceCapture,
+PlayerDetail, DetailedAlias), so it never mixes with WeeklyMetrics, and each server has its
 own.
 """
 
@@ -20,7 +21,7 @@ import io
 import logging
 import tempfile
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path, PurePosixPath
@@ -44,6 +45,7 @@ from bot.ocr.vision import VisionOCRError
 from bot.reporting import detailed as reports
 from bot.utils.abuse import ensure_ocr_allowed
 from bot.utils.archive import ArchiveError, ImageSource, extract_images_from_zip
+from bot.utils.backup import create_backup
 from bot.utils.guild import guild_id_from_interaction
 from bot.utils.names import applied_renames, match_names, suggested_names
 from bot.utils.parsing import chunk_fenced_md, parse_week_start
@@ -103,12 +105,33 @@ def split_images(images: Sequence[ImageSource]) -> tuple[ImageSource | None, lis
 
 
 def match_players(
-    read: dict[str, PlayerDetails], stored: Sequence[dict[str, Any]], week: str
+    read: dict[str, PlayerDetails],
+    stored: Sequence[dict[str, Any]],
+    week: str,
+    aliases: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, PlayerDetails], dict[str, str], dict[str, str], list[str]]:
     """
     Match names to the alliance's stored players: (players to save by name,
     names corrected, possible matches left alone, kills warnings).
+
+    ``aliases`` are the alliance's /detailed rename corrections. They come
+    before the matcher, which then leaves the corrected names alone.
     """
+    corrected: dict[str, str] = {}
+    clashes: dict[str, str] = {}
+    named: dict[str, PlayerDetails] = {}
+    for name, details in read.items():
+        target = (aliases or {}).get(name)
+        if target is None:
+            named[name] = details
+        elif target in read or target in named:
+            # Both are in this zip, so this may really be someone else.
+            clashes[name] = target
+            named[name] = details
+        else:
+            corrected[name] = target
+            named[target] = replace(details, player=target)
+    read = named
     known: dict[str, int] = {}
     last: dict[str, dict[str, float]] = {}
     this_week: dict[str, dict[str, float]] = {}
@@ -119,6 +142,8 @@ def match_players(
             last[row["player"]] = values
         elif row["week"] == week:
             this_week[row["player"]] = values
+    for name in corrected.values():
+        known.setdefault(name, 1)  # a person chose this name: not a misread
     matches = match_names(
         read,
         known,
@@ -135,7 +160,7 @@ def match_players(
         before = last.get(final, {}).get("Kills")
         if continuity("Kills", details.kills, before) == "conflict":
             odd_kills.append(f"{final}: {int(before):,} before, {details.kills:,} now")
-    return players, renames, suggested_names(matches), odd_kills
+    return players, {**corrected, **renames}, {**suggested_names(matches), **clashes}, odd_kills
 
 
 def too_big_message(archive: discord.Attachment) -> str:
@@ -210,10 +235,14 @@ class Detailed(commands.Cog):
     async def cog_app_command_error(
         self, interaction: discord.Interaction, error: app_commands.AppCommandError
     ) -> None:
-        if isinstance(error, app_commands.CheckFailure):
+        if isinstance(error, app_commands.CheckFailure) and not isinstance(
+            error, app_commands.MissingPermissions
+        ):
             return  # interaction_check already replied
         cause = getattr(error, "original", error)
-        if isinstance(cause, ValueError):
+        if isinstance(cause, app_commands.MissingPermissions):
+            text = "Only server admins (the Administrator permission) can rename players."
+        elif isinstance(cause, ValueError):
             text = str(cause)  # e.g. an invalid week
         else:
             log.exception("Detailed command error: %s", error, exc_info=error)
@@ -409,7 +438,8 @@ class Detailed(commands.Cog):
             if r["tag"] == summary.tag
         ]
         players, renames, possible, odd_kills = await asyncio.to_thread(
-            match_players, batch.players, stored, week_start
+            match_players, batch.players, stored, week_start,
+            await db.detailed_aliases(guild_id, summary.tag),
         )
         await db.save_detailed(guild_id, week_start, summary, players.values())
         log.info(
@@ -444,6 +474,72 @@ class Detailed(commands.Cog):
             [md(k) for k in odd_kills],
         )
         return "\n".join(lines)
+
+    # ---- corrections
+
+    @detailed.command(name="rename", description="Correct a player's misread name in one alliance, in every week")
+    @app_commands.describe(
+        alliance="Alliance tag",
+        old_name="The name as stored now",
+        new_name="The correct name, exactly as in the game",
+    )
+    @app_commands.checks.has_permissions(administrator=True)
+    async def detailed_rename(
+        self, interaction: discord.Interaction, alliance: str, old_name: str, new_name: str
+    ) -> None:
+        await interaction.response.defer(ephemeral=True)
+        db, md = self.bot.db, reports.md
+        guild_id = guild_id_from_interaction(interaction)
+        tag = await self._tag(guild_id, alliance)
+        if tag is None:
+            raise ValueError("Give the alliance's tag.")
+        old, new = old_name.strip(), new_name.strip()
+        if not new:
+            raise ValueError("Give the correct name.")
+        if old == new:
+            raise ValueError("Those two names are the same.")
+        old_weeks = await db.detailed_name_weeks(guild_id, tag, old)
+        if not old_weeks:
+            raise ValueError(
+                f"No player {md(old)} in [{md(tag)}]. Names are case-sensitive; "
+                "pick one from the suggestions."
+            )
+        new_weeks = await db.detailed_name_weeks(guild_id, tag, new)
+        if both := sorted(old_weeks & new_weeks):
+            raise ValueError(
+                f"Nothing changed: [{md(tag)}] has both {md(old)} and {md(new)} in "
+                f"week(s) {', '.join(both)}, so they look like two players."
+            )
+
+        note = "⚠️ No backup taken (backups are disabled)."
+        if getattr(self.bot, "backups_enabled", False):
+            settings = self.bot.settings
+            try:
+                path = await create_backup(
+                    db, settings.backup_dir, "manual", keep=settings.backup_keep
+                )
+            except Exception as exc:
+                log.exception("Backup before detailed rename failed")
+                await interaction.followup.send(
+                    f"Rename cancelled: the safety backup failed (`{exc}`).", ephemeral=True
+                )
+                return
+            note = f"Backup saved first: `{path.name}`."
+        changed = await db.rename_detailed(guild_id, tag, old, new)
+        log.info(
+            "Detailed rename guild=%s alliance=%s %r -> %r weeks=%d by %s",
+            guild_id, tag, old, new, changed, interaction.user.id,
+        )
+        joined = (
+            f" Joined with the {len(new_weeks)} week(s) already under that name."
+            if new_weeks else ""
+        )
+        await interaction.followup.send(
+            f"Renamed {md(old)} → {md(new)} in [{md(tag)}], {changed} week(s).{joined}\n"
+            f"Later imports of [{md(tag)}] that read {md(old)} will be saved as {md(new)}.\n"
+            f"{note}",
+            ephemeral=True,
+        )
 
     # ---- reports
 
@@ -623,6 +719,7 @@ class Detailed(commands.Cog):
     @detailed_top.autocomplete("alliance")
     @detailed_trend.autocomplete("alliance")
     @detailed_growth.autocomplete("alliance")
+    @detailed_rename.autocomplete("alliance")
     async def _alliance_choices(
         self, interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:
@@ -652,6 +749,23 @@ class Detailed(commands.Cog):
             app_commands.Choice(name=f"{n} [{latest[n]}]"[:100], value=n[:100])
             for n in found[:25]
         ]
+
+    @detailed_rename.autocomplete("old_name")
+    async def _stored_name_choices(
+        self, interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        """Every stored name, of any week, in the alliance picked so far."""
+        tag = clean_tag(getattr(interaction.namespace, "alliance", None)).casefold()
+        rows = await self.bot.db.detailed_players(str(interaction.guild_id))
+        wanted = current.strip().casefold()
+        found = {
+            r["player"] for r in rows
+            if wanted in r["player"].casefold() and (not tag or r["tag"].casefold() == tag)
+        }
+        return [
+            app_commands.Choice(name=n[:100], value=n[:100])
+            for n in sorted(found, key=lambda n: (not n.casefold().startswith(wanted), n.casefold()))
+        ][:25]
 
 
 async def setup(bot: commands.Bot) -> None:
