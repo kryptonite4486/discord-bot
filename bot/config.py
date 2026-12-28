@@ -118,6 +118,8 @@ class Settings:
     # Send the channel's known players in the OCR prompt (name-matching plan,
     # Part 1), for servers with auto_names. Off until the eval says it helps.
     ocr_roster_hints: bool = False
+    # Servers with /detailed, besides the control server (bot/cogs/detailed.py).
+    detailed_guild_ids: frozenset[int] = frozenset()
     # Run the one-off bulk name clean-up (name-matching plan, Part 5) on the
     # first ingest into each channel of a server with auto_names. Off until
     # the operator turns it on: while tiers aren't enforced, every server
@@ -186,6 +188,7 @@ class Settings:
             free_servers_per_owner=_int_or("FREE_SERVERS_PER_OWNER", 3),
             auto_trial=_env_bool("AUTO_TRIAL", True),
             billing_enabled=_env_bool("BILLING_ENABLED", False),
+            detailed_guild_ids=_int_set("DETAILED_GUILD_IDS"),
             ocr_roster_hints=_env_bool("OCR_ROSTER_HINTS", False),
             name_backfill_enabled=_env_bool("NAME_BACKFILL_ENABLED", False),
             trivia_questions_path=(

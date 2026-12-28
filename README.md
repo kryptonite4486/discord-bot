@@ -245,9 +245,9 @@ On Free, the reply adds a 🔒 line when automatic matching would have matched m
 
 **Zip uploads.** `/ingest zip` and `/ingest batch` accept `.zip` archives of screenshots. Images are processed in filename order, and folders, `__MACOSX/`, dotfiles and non-image files are skipped. Limits: 50 images per run, 20 MB per image and 200 MB in total after unzipping. The zip itself must fit your server's Discord upload limit (10 MB without boosts). Screenshots barely compress, so large sets may need splitting across several zips in `/ingest batch`. Progress is posted as a channel message, and results that finish after Discord's 15-minute interaction window are posted to the channel with a mention.
 
-### Detailed player stats (operator only)
+### Detailed player stats (listed servers only)
 
-`/detailed` imports the vm-bot's `detailed` captures: one zip per alliance, rivals included, with one picture per member showing total power, kills, and Structure, Tech, Troop, Hero and Mod Vehicle Power. Like `/ops`, it is registered only in `CONTROL_GUILD_ID` and works only for `BOT_OWNER_IDS`; it isn't part of any plan. Replies are visible only to you, except that an import finishing more than 15 minutes after the command posts its summary in the channel.
+`/detailed` imports the vm-bot's `detailed` captures: one zip per alliance, rivals included, with one picture per member showing total power, kills, and Structure, Tech, Troop, Hero and Mod Vehicle Power. It is registered only in the servers listed in `DETAILED_GUILD_IDS` (comma-separated IDs in `.env`; recreate the container with `docker compose up -d` after a change) and in `CONTROL_GUILD_ID`, where only `BOT_OWNER_IDS` can use it. It isn't tied to a plan yet; `Detailed.refusal` in `bot/cogs/detailed.py` is the one place to change when it becomes a Command feature. In a listed server, members with Manage Server can use it, imports included; the server can change that under Server Settings → Integrations. Each server has its own data. Replies are visible only to the person who runs the command, except that an import finishing more than 15 minutes after the command posts its summary in the channel.
 
 | Command | Description |
 |---------|-------------|
@@ -264,7 +264,7 @@ Reports use the latest captured week unless you name one. "State" means all capt
 
 **Partial captures.** The alliance picture says how many members there are. With under 80% of them read, reports mark the alliance `*` and leave it out of the state average, the best-alliance picks and the trends, because a capture that stopped early holds mostly the top ranks.
 
-**Limits.** Up to 200 images per zip, about 2 seconds each (a full alliance takes about 4 minutes), in the same OCR queue as `/ingest`. The images count in `/ops usage` and towards the server's weekly total, but `/detailed` itself is never stopped by the quota. The zip must fit Discord's upload limit (10 MB without boosts): the vm-bot zips these as JPEG, about 7 MB for a full alliance. If a zip would still be too big, the vm-bot lowers the picture quality, then splits it into parts and logs how to import them (the parts after the first need the `alliance` option). Discord refuses an oversized file before the bot sees it, so the bot can't comment on those. Importing the same alliance and week again updates it.
+**Limits.** Up to 200 images per zip, about 2 seconds each (a full alliance takes about 4 minutes), in the same OCR queue as `/ingest`. The images count towards the per-person rate limit and the server's weekly quota like any other; when the quota is enforced, a zip that doesn't fit in what's left is refused whole. The zip must fit Discord's upload limit (10 MB without boosts): the vm-bot zips these as JPEG, about 7 MB for a full alliance. If a zip would still be too big, the vm-bot lowers the picture quality, then splits it into parts and logs how to import them (the parts after the first need the `alliance` option). Discord refuses an oversized file before the bot sees it, so the bot can't comment on those. Importing the same alliance and week again updates it.
 
 ### Reports
 | Command | Description |
