@@ -14,7 +14,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -33,7 +33,7 @@ from bot.ocr.vision import VisionOCRError  # noqa: E402
 from bot.reporting import detailed as reports  # noqa: E402
 from bot.utils.archive import extract_images_from_zip  # noqa: E402
 
-GUILD, OWNER = 7, 100
+GUILD, OWNER, LISTED = 7, 100, 8
 WEEK1, WEEK2 = "2026-12-20", "2026-12-27"
 SERVER = VisionOCR("http://x/v1", "m")
 
@@ -360,21 +360,27 @@ class ReportTests(unittest.TestCase):
 
 
 class AccessTests(unittest.IsolatedAsyncioTestCase):
-    def _bot(self, owners=frozenset({OWNER}), control=GUILD):
+    def _bot(self, owners=frozenset({OWNER}), control=GUILD, listed=(LISTED,)):
         calls = []
 
         async def add_cog(c, **kwargs):
             calls.append(kwargs)
 
         bot = SimpleNamespace(
-            settings=SimpleNamespace(bot_owner_ids=owners, control_guild_id=control),
+            settings=SimpleNamespace(
+                bot_owner_ids=owners, control_guild_id=control,
+                detailed_guild_ids=frozenset(listed),
+            ),
             add_cog=add_cog,
         )
         return bot, calls
 
-    async def test_only_the_operator_in_the_control_server(self) -> None:
+    async def test_who_may_use_it(self) -> None:
         bot, _ = self._bot()
-        for user, guild, expected in ((OWNER, GUILD, True), (OWNER, 1, False), (5, GUILD, False)):
+        for user, guild, expected in (
+            (OWNER, GUILD, True), (5, GUILD, False),  # control server: operator only
+            (5, LISTED, True), (OWNER, 1, False),
+        ):
             sent = []
 
             async def send_message(text, ephemeral=False):
@@ -389,19 +395,28 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(await cog.Detailed(bot).interaction_check(inter), expected)
                 self.assertEqual(len(sent), 0 if expected else 1)
 
-    async def test_registered_in_the_control_server_only(self) -> None:
-        bot, calls = self._bot()
-        await cog.setup(bot)
-        self.assertEqual(calls[0]["guild"].id, GUILD)
-        bot, calls = self._bot(owners=frozenset())
-        await cog.setup(bot)
-        self.assertEqual(calls, [])
+    async def test_registered_in_listed_and_control_servers(self) -> None:
+        for kwargs, expected in (
+            ({}, [GUILD, LISTED]),
+            ({"owners": frozenset()}, [LISTED]),
+            ({"listed": ()}, [GUILD]),
+            ({"control": None, "listed": ()}, None),
+        ):
+            bot, calls = self._bot(**kwargs)
+            await cog.setup(bot)
+            with self.subTest(**kwargs):
+                got = [g.id for g in calls[0]["guilds"]] if calls else None
+                self.assertEqual(got, expected)
 
     async def test_command_tree(self) -> None:
         bot = commands.Bot(command_prefix="!", intents=discord.Intents.none())
-        bot.settings = SimpleNamespace(bot_owner_ids=frozenset({OWNER}), control_guild_id=GUILD)
+        bot.settings = SimpleNamespace(
+            bot_owner_ids=frozenset({OWNER}), control_guild_id=GUILD,
+            detailed_guild_ids=frozenset({LISTED}),
+        )
         await cog.setup(bot)
         self.assertEqual(bot.tree.get_commands(), [])
+        self.assertEqual(len(bot.tree.get_commands(guild=discord.Object(id=LISTED))), 1)
         (group,) = bot.tree.get_commands(guild=discord.Object(id=GUILD))
         payload = group.to_dict(bot.tree)  # what Discord gets; checks nothing is missing
         self.assertEqual(
@@ -463,6 +478,13 @@ class CommandTests(DbCase):
         with patch.object(ocr, "request_rows", request):
             await c.detailed_import.callback(c, inter, archive)
         self.assertIn("saved **1** of 97", sent[-1][0][0])
+        # A quota with too little left refuses the zip whole.
+        bot.tiers = SimpleNamespace(
+            reserve_ocr=AsyncMock(return_value=(1, 249, 250)), release_ocr=MagicMock()
+        )
+        await c.detailed_import.callback(c, inter, archive)
+        self.assertIn("only 1 of this server's 250", sent[-1][0][0])
+        bot.tiers.release_ocr.assert_called_once_with(str(GUILD), 1)
         hero = SimpleNamespace(value="hero")
         await c.detailed_alliances.callback(c, inter)
         await c.detailed_top.callback(c, inter, hero, "bng")

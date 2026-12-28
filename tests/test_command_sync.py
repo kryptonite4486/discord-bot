@@ -108,6 +108,17 @@ class SyncCommandsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.global_count, 2)
         self.assertIn("not in that server", result.summary())
 
+    async def test_listed_guild_keeps_its_commands_until_delisted(self) -> None:
+        tree = _FakeTree({8: []})
+        tree.local_guild[8] = ["detailed"]
+        guilds = [_guild(1), _guild(7), _guild(8)]
+        result = await sync_commands(tree, guilds, control_guild_id=7, extra_guild_ids={7, 8})
+        self.assertEqual(tree.remote[8], ["detailed"])
+        self.assertEqual((result.extra_count, result.cleared), (1, []))
+        result = await sync_commands(tree, guilds, control_guild_id=7)
+        self.assertEqual(tree.remote[8], [])
+        self.assertEqual([g.id for g in result.cleared], [8])
+
     async def test_dev_guild_only_skips_global(self) -> None:
         tree = _FakeTree({})
         result = await sync_commands(tree, [_guild(1)], dev_guild_id=9)

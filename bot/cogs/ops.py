@@ -156,6 +156,7 @@ async def run_command_sync(bot: commands.Bot) -> str:
         list(bot.guilds),
         dev_guild_id=s.dev_guild_id,
         control_guild_id=s.control_guild_id,
+        extra_guild_ids=getattr(s, "detailed_guild_ids", ()),
     )
     return result.summary()
 

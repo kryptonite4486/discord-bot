@@ -1,12 +1,15 @@
-"""Operator-only: detailed player stats of whole alliances (/detailed).
+"""Detailed player stats of whole alliances (/detailed), in listed servers only.
 
 Imports the zips of the vm-bot's ``detailed`` mode, one per alliance and one
 picture per member, and reports on them: total power, its five parts and
-kills, for the operator's own alliance and rivals alike.
+kills, for the server's own alliance and rivals alike.
 
-Like /ops, the group is registered only in CONTROL_GUILD_ID and works only
-for BOT_OWNER_IDS. It isn't part of any plan. The data has its own tables
-(AllianceCapture, PlayerDetail), so it never mixes with WeeklyMetrics.
+The group is registered only in the servers of DETAILED_GUILD_IDS and in
+CONTROL_GUILD_ID (there for BOT_OWNER_IDS only), whatever their plan; see
+Detailed.refusal for turning that into a plan feature. Discord shows it to
+members with Manage Server unless the server changes that. The data has its
+own tables (AllianceCapture, PlayerDetail), so it never mixes with
+WeeklyMetrics, and each server has its own.
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ from bot.ocr.detailed import (
 )
 from bot.ocr.vision import VisionOCRError
 from bot.reporting import detailed as reports
+from bot.utils.abuse import ensure_ocr_allowed
 from bot.utils.archive import ArchiveError, ImageSource, extract_images_from_zip
 from bot.utils.guild import guild_id_from_interaction
 from bot.utils.names import applied_renames, match_names, suggested_names
@@ -55,6 +59,8 @@ SAME_PLAYER_TOLERANCE = 0.05
 # How far back names are compared with stored ones.
 NAME_HISTORY_WEEKS = 8
 MAX_LISTED = 15
+
+NOT_ENABLED_MESSAGE = "Detailed player stats aren't enabled in this server."
 
 METRIC_CHOICES = [
     app_commands.Choice(name=label, value=key) for key, (label, _) in reports.METRICS.items()
@@ -151,20 +157,20 @@ def _listed(title: str, items: Sequence[str]) -> list[str]:
 
 
 class Detailed(commands.Cog):
-    """Detailed player stats (operator only, control server only)."""
+    """Detailed player stats (listed servers only)."""
 
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
 
     detailed = app_commands.Group(
-        name="detailed", description="Detailed player stats of whole alliances"
+        name="detailed",
+        description="Detailed player stats of whole alliances",
+        default_permissions=discord.Permissions(manage_guild=True),
     )
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        allowed = interaction.guild_id == self.bot.settings.control_guild_id and (
-            is_operator(self.bot, interaction.user.id)
-        )
-        if allowed:
+        refusal = self.refusal(interaction.guild_id, interaction.user.id)
+        if refusal is None:
             return True
         log.warning(
             "Refused /detailed from user %s in guild %s",
@@ -172,8 +178,34 @@ class Detailed(commands.Cog):
             interaction.guild_id,
         )
         if interaction.type is not discord.InteractionType.autocomplete:
-            await interaction.response.send_message(NOT_OPERATOR_MESSAGE, ephemeral=True)
+            await interaction.response.send_message(refusal, ephemeral=True)
         return False
+
+    def refusal(self, guild_id: int | None, user_id: int) -> str | None:
+        """Why this person can't use /detailed here; None if they can.
+
+        The one place that decides which servers have the feature. To sell it
+        with the Command plan later: add a "detailed_stats" feature to
+        bot/utils/tiers.py (FEATURE_NAMES and FULL), check it here with
+        Tiers.check_feature for servers not on the list, and register the cog
+        globally in setup().
+        """
+        s = self.bot.settings
+        if guild_id in s.detailed_guild_ids:
+            return None  # who may use it there is Discord's permission setting
+        if guild_id == s.control_guild_id:
+            return None if is_operator(self.bot, user_id) else NOT_OPERATOR_MESSAGE
+        return NOT_ENABLED_MESSAGE
+
+    @commands.Cog.listener()
+    async def on_guild_join(self, guild: discord.Guild) -> None:
+        """A listed server the bot wasn't in at start-up gets the command now."""
+        if guild.id not in self.bot.settings.detailed_guild_ids:
+            return
+        try:
+            await self.bot.tree.sync(guild=guild)
+        except discord.HTTPException:
+            log.exception("Failed to register /detailed in guild %s", guild.id)
 
     async def cog_app_command_error(
         self, interaction: discord.Interaction, error: app_commands.AppCommandError
@@ -219,6 +251,8 @@ class Detailed(commands.Cog):
         await interaction.response.defer(ephemeral=True, thinking=True)
         # Shares /ingest's queue (one vision request at a time, bot-wide) and
         # its progress, usage and long-reply helpers.
+        if not await ensure_ocr_allowed(interaction, 1, start=False):
+            return
         ingest = self.bot.get_cog("Ingest")
         if ingest is None:
             await interaction.followup.send("The ingest module isn't loaded.", ephemeral=True)
@@ -237,13 +271,33 @@ class Detailed(commands.Cog):
             await interaction.followup.send(f"Couldn't open the zip: {exc}", ephemeral=True)
             return
 
-        progress = None
+        if images and not await ensure_ocr_allowed(interaction, len(images)):
+            return
+        # All or nothing: part of an alliance would only give wrong averages.
+        tiers = getattr(self.bot, "tiers", None)
+        reserved = 0
+        if tiers is not None:
+            reserved, used, limit = await tiers.reserve_ocr(guild_id, len(images))
+            if reserved < len(images):
+                tiers.release_ocr(guild_id, reserved)
+                await interaction.followup.send(
+                    f"This zip has {len(images)} images, but only {max(0, limit - used)} of "
+                    f"this server's {limit} weekly screenshots are left (resets Sunday UTC). "
+                    "Nothing was imported.",
+                    ephemeral=True,
+                )
+                return
+
         label = f"Detailed stats `{archive.filename}` → `{week_start}`"
         status = await interaction.followup.send(f"{label}\nStarting…", ephemeral=True, wait=True)
         progress = ingest._progress_editor(status, label)
-        text = await self.import_images(
-            ingest, images, notes, guild_id, week_start, tag=alliance, progress=progress
-        )
+        try:
+            text = await self.import_images(
+                ingest, images, notes, guild_id, week_start, tag=alliance, progress=progress
+            )
+        finally:
+            if tiers is not None:
+                tiers.release_ocr(guild_id, reserved)
         await ingest._send_long_followup(interaction, text, ephemeral=True)
 
     async def import_images(
@@ -602,10 +656,13 @@ class Detailed(commands.Cog):
 
 async def setup(bot: commands.Bot) -> None:
     s = bot.settings
-    if not s.bot_owner_ids or not s.control_guild_id:
-        log.info("BOT_OWNER_IDS or CONTROL_GUILD_ID is not set; /detailed is disabled")
+    guild_ids = set(s.detailed_guild_ids)
+    if s.bot_owner_ids and s.control_guild_id:
+        guild_ids.add(s.control_guild_id)
+    if not guild_ids:
+        log.info("DETAILED_GUILD_IDS is empty and there is no control server; /detailed is off")
         return
-    # Control server only, as for /ops (see bot/cogs/ops.py).
+    # Registered per server, never globally (override: see bot/cogs/ops.py).
     await bot.add_cog(
-        Detailed(bot), guild=discord.Object(id=s.control_guild_id), override=True
+        Detailed(bot), guilds=[discord.Object(id=i) for i in sorted(guild_ids)], override=True
     )

@@ -95,6 +95,7 @@ The unit of sale is **one Discord server**, which is usually one alliance. Allia
 | Cross-server alliance linking *(new, later)* | — | — | ✅ |
 | Trivia questions | 25 (Last Z only) | + standard bank (89) | + extended bank (filtered Open Trivia DB, CC BY-SA 4.0, credited) |
 | Cross-server trivia | — | — | ✅ |
+| Detailed player stats, `/detailed` *(later; for now only servers in `DETAILED_GUILD_IDS`, whatever their plan)* | — | — | ✅ |
 | `/planner` link | ✅ | ✅ | ✅ |
 
 Notes:
