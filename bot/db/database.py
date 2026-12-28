@@ -6,11 +6,14 @@ import asyncio
 import logging
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import TYPE_CHECKING, Any, Iterable, Sequence
 
 import aiosqlite
 
 from bot.config import METRIC_TYPES
+
+if TYPE_CHECKING:
+    from bot.ocr.detailed import AllianceSummary, PlayerDetails
 
 log = logging.getLogger(__name__)
 
@@ -280,6 +283,40 @@ CREATE TABLE IF NOT EXISTS GuildSettings (
     UpdatedAt       TEXT NOT NULL DEFAULT (datetime('now')),
     ReportChannelId TEXT,
     DefaultWeek     TEXT
+);
+
+-- Detailed player stats (/detailed, operator only): one row per week for each
+-- captured alliance, rivals included, and one per member. Kept apart from
+-- WeeklyMetrics so rivals never reach its reports or name matching. Not split
+-- by channel: the data is about the game's state, not one alliance's channel.
+-- Power and Members are the alliance's own figures from its summary screen
+-- (NULL if unreadable); Members says how complete the capture is.
+CREATE TABLE IF NOT EXISTS AllianceCapture (
+    GuildId      TEXT NOT NULL,
+    WeekStart    TEXT NOT NULL,
+    AllianceTag  TEXT NOT NULL,
+    AllianceName TEXT NOT NULL DEFAULT '',
+    Leader       TEXT NOT NULL DEFAULT '',
+    Power        INTEGER,
+    Members      INTEGER,
+    UpdatedAt    TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (GuildId, WeekStart, AllianceTag)
+);
+
+CREATE TABLE IF NOT EXISTS PlayerDetail (
+    GuildId     TEXT    NOT NULL,
+    WeekStart   TEXT    NOT NULL,
+    AllianceTag TEXT    NOT NULL,
+    PlayerName  TEXT    NOT NULL,
+    Power       INTEGER NOT NULL,
+    Kills       INTEGER NOT NULL,
+    Structure   INTEGER NOT NULL,
+    Tech        INTEGER NOT NULL,
+    Troop       INTEGER NOT NULL,
+    Hero        INTEGER NOT NULL,
+    ModVehicle  INTEGER NOT NULL,
+    UpdatedAt   TEXT    NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (GuildId, WeekStart, AllianceTag, PlayerName)
 );
 """
 
@@ -2003,7 +2040,7 @@ class Database:
         Usage counters are kept: they hold only counts per day, no player data.
         The same channel(s)' learned name aliases, name suggestions and bulk
         name clean-up state go too. Deleting the whole
-        server also drops its FreeOcrLink rows.
+        server also drops its FreeOcrLink rows and detailed player stats.
         """
         if not guild_id:
             raise ValueError("GuildId cannot be empty")
@@ -2018,11 +2055,89 @@ class Database:
             await self.conn.execute(f"DELETE FROM NameSuggestion {where}", params)
             await self.conn.execute(f"DELETE FROM NameBackfill {where}", params)
             if channel_id is None:
-                await self.conn.execute(
-                    "DELETE FROM FreeOcrLink WHERE GuildId = ?", (guild_id,)
-                )
+                for table in ("FreeOcrLink", "AllianceCapture", "PlayerDetail"):
+                    await self.conn.execute(
+                        f"DELETE FROM {table} WHERE GuildId = ?", (guild_id,)
+                    )
             await self.conn.commit()
         return cursor.rowcount
+
+    async def save_detailed(
+        self,
+        guild_id: str,
+        week_start: str,
+        summary: AllianceSummary,
+        players: Iterable[PlayerDetails],
+    ) -> int:
+        """Store one alliance's capture for a week; returns players saved.
+
+        Importing the same week again updates it: figures the new summary
+        couldn't read keep their stored value, and players only in the
+        earlier import stay.
+        """
+        if not guild_id or not summary.tag:
+            raise ValueError("GuildId and AllianceTag cannot be empty")
+        payload = [
+            (guild_id, week_start, summary.tag, p.player, p.power, p.kills,
+             p.structure, p.tech, p.troop, p.hero, p.mod_vehicle)
+            for p in players
+        ]
+        async with self._write_lock:
+            await self.conn.execute(
+                """
+                INSERT INTO AllianceCapture
+                    (GuildId, WeekStart, AllianceTag, AllianceName, Leader, Power, Members)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(GuildId, WeekStart, AllianceTag) DO UPDATE SET
+                    AllianceName = COALESCE(NULLIF(excluded.AllianceName, ''), AllianceName),
+                    Leader = COALESCE(NULLIF(excluded.Leader, ''), Leader),
+                    Power = COALESCE(excluded.Power, Power),
+                    Members = COALESCE(excluded.Members, Members),
+                    UpdatedAt = datetime('now')
+                """,
+                (guild_id, week_start, summary.tag, summary.name, summary.leader,
+                 summary.power, summary.members),
+            )
+            await self.conn.executemany(
+                """
+                INSERT OR REPLACE INTO PlayerDetail
+                    (GuildId, WeekStart, AllianceTag, PlayerName, Power, Kills,
+                     Structure, Tech, Troop, Hero, ModVehicle)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                payload,
+            )
+            await self.conn.commit()
+        return len(payload)
+
+    async def detailed_alliances(self, guild_id: str) -> list[dict[str, Any]]:
+        """Every captured alliance and week, oldest week first."""
+        async with self.conn.execute(
+            """
+            SELECT WeekStart AS week, AllianceTag AS tag, AllianceName AS name,
+                   Leader AS leader, Power AS power, Members AS members
+            FROM AllianceCapture WHERE GuildId = ? ORDER BY WeekStart, AllianceTag
+            """,
+            (guild_id,),
+        ) as cursor:
+            return [dict(r) for r in await cursor.fetchall()]
+
+    async def detailed_players(
+        self, guild_id: str, *, since: str = "", until: str = "9999"
+    ) -> list[dict[str, Any]]:
+        """Captured players of the weeks from ``since`` to ``until``, oldest first."""
+        async with self.conn.execute(
+            """
+            SELECT WeekStart AS week, AllianceTag AS tag, PlayerName AS player,
+                   Power AS power, Kills AS kills, Structure AS structure, Tech AS tech,
+                   Troop AS troop, Hero AS hero, ModVehicle AS mod_vehicle
+            FROM PlayerDetail
+            WHERE GuildId = ? AND WeekStart BETWEEN ? AND ?
+            ORDER BY WeekStart, AllianceTag, Power DESC
+            """,
+            (guild_id, since, until),
+        ) as cursor:
+            return [dict(r) for r in await cursor.fetchall()]
 
     async def guilds_with_data(self) -> set[str]:
         async with self.conn.execute(
@@ -2031,6 +2146,7 @@ class Database:
             UNION SELECT GuildId FROM TriviaSettings UNION SELECT GuildId FROM GuildSettings
             UNION SELECT GuildId FROM PlayerAlias UNION SELECT GuildId FROM NameSuggestion
             UNION SELECT GuildId FROM NameBackfill
+            UNION SELECT GuildId FROM AllianceCapture
             """
         ) as cursor:
             return {str(r["GuildId"]) for r in await cursor.fetchall()}
@@ -2110,6 +2226,8 @@ class Database:
                 "PlayerAlias",
                 "NameSuggestion",
                 "NameBackfill",
+                "AllianceCapture",
+                "PlayerDetail",
             ):
                 await self.conn.execute(
                     f"DELETE FROM {table} WHERE GuildId = ?", (guild_id,)

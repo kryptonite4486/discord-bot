@@ -413,44 +413,33 @@ def _chat_completions(
     return content
 
 
-def extract_metrics_via_vision(
-    image_path: Path | str,
+def request_rows(
+    path: Path,
+    prompt: str,
     *,
-    kind: DatasetKind,
+    label: str,
     base_url: str,
     model: str,
     api_key: str = "",
     timeout: float = 120.0,
+    max_tokens: int = MAX_TOKENS,
     source_name: str | None = None,
-    roster: Sequence[str] | None = None,
-) -> OCRResult:
+) -> tuple[list[dict[str, Any]], str]:
     """
-    Call a local OpenAI-compatible vision model and map rows to ExtractedMetric.
+    Send one image and prompt; return the reply's JSON rows and its raw text.
 
-    ``source_name`` labels log lines (the image is usually a temp file).
-    ``roster`` (the channel's known players) switches to the roster prompt;
-    each metric's ``player_name`` is still the name as read, and
-    ``model_match`` the known member the model says it is. None or empty
-    keeps the plain prompt.
+    Transient failures (dropped connection, server error, unreadable reply)
+    are retried after RETRY_DELAYS. ``label`` describes the request in logs.
     """
-    path = Path(image_path)
     name = source_name or path.name
-    if not path.is_file():
-        raise ValueError(f"Could not read image: {path}")
-
-    # Sorted, so the prompt doesn't change between runs.
-    roster = sorted(set(roster), key=lambda n: (n.casefold(), n)) if roster else None
-    prompt = _prompt_for_kind(kind, roster)
-    max_tokens = ROSTER_MAX_TOKENS if roster else MAX_TOKENS
     data_url = _image_data_url(path)
 
     attempts = 1 + len(RETRY_DELAYS)
     for attempt in range(1, attempts + 1):
         log.info(
-            "Vision OCR request model=%s kind=%s roster=%d attempt=%d/%d url=%s",
+            "Vision OCR request model=%s %s attempt=%d/%d url=%s",
             model,
-            kind,
-            len(roster or ()),
+            label,
             attempt,
             attempts,
             base_url.rstrip("/") + "/chat/completions",
@@ -494,6 +483,49 @@ def extract_metrics_via_vision(
                 delay,
             )
             time.sleep(delay)
+    return rows, raw_text
+
+
+def extract_metrics_via_vision(
+    image_path: Path | str,
+    *,
+    kind: DatasetKind,
+    base_url: str,
+    model: str,
+    api_key: str = "",
+    timeout: float = 120.0,
+    source_name: str | None = None,
+    roster: Sequence[str] | None = None,
+) -> OCRResult:
+    """
+    Call a local OpenAI-compatible vision model and map rows to ExtractedMetric.
+
+    ``source_name`` labels log lines (the image is usually a temp file).
+    ``roster`` (the channel's known players) switches to the roster prompt;
+    each metric's ``player_name`` is still the name as read, and
+    ``model_match`` the known member the model says it is. None or empty
+    keeps the plain prompt.
+    """
+    path = Path(image_path)
+    name = source_name or path.name
+    if not path.is_file():
+        raise ValueError(f"Could not read image: {path}")
+
+    # Sorted, so the prompt doesn't change between runs.
+    roster = sorted(set(roster), key=lambda n: (n.casefold(), n)) if roster else None
+    prompt = _prompt_for_kind(kind, roster)
+    max_tokens = ROSTER_MAX_TOKENS if roster else MAX_TOKENS
+    rows, raw_text = request_rows(
+        path,
+        prompt,
+        label=f"kind={kind} roster={len(roster or ())}",
+        base_url=base_url,
+        model=model,
+        api_key=api_key,
+        timeout=timeout,
+        max_tokens=max_tokens,
+        source_name=name,
+    )
 
     warnings: list[str] = []
     metrics, row_warnings = _rows_to_metrics(rows, kind=kind, roster=roster)

@@ -245,6 +245,27 @@ On Free, the reply adds a 🔒 line when automatic matching would have matched m
 
 **Zip uploads.** `/ingest zip` and `/ingest batch` accept `.zip` archives of screenshots. Images are processed in filename order, and folders, `__MACOSX/`, dotfiles and non-image files are skipped. Limits: 50 images per run, 20 MB per image and 200 MB in total after unzipping. The zip itself must fit your server's Discord upload limit (10 MB without boosts). Screenshots barely compress, so large sets may need splitting across several zips in `/ingest batch`. Progress is posted as a channel message, and results that finish after Discord's 15-minute interaction window are posted to the channel with a mention.
 
+### Detailed player stats (operator only)
+
+`/detailed` imports the vm-bot's `detailed` captures: one zip per alliance, rivals included, with one picture per member showing total power, kills, and Structure, Tech, Troop, Hero and Mod Vehicle Power. Like `/ops`, it is registered only in `CONTROL_GUILD_ID` and works only for `BOT_OWNER_IDS`; it isn't part of any plan. Replies are visible only to you, except that an import finishing more than 15 minutes after the command posts its summary in the channel.
+
+| Command | Description |
+|---------|-------------|
+| `/detailed import <archive> [week] [alliance]` | Import one alliance's zip. `alliance` (the tag) is only needed if the zip has no `001_alliance` picture or its tag was misread |
+| `/detailed alliances [week]` | Alliances side by side: average per member in every category, the state average, and the best alliance and player in each, with a chart |
+| `/detailed top <metric> [alliance] [week] [limit]` | Top players in one category, in one alliance or all of them |
+| `/detailed trend <metric> [alliance] [weeks]` | One category over time: each alliance's average and the state's, or one alliance's members (default 12 weeks, up to 104), with a chart |
+| `/detailed growth <metric> [alliance] [weeks] [limit]` | Who gained the most between their first and latest capture in the period. Players who changed alliance keep their history |
+| `/detailed player <name> [weeks]` | One player's breakdown by week, growth, and rank in their alliance and the state, with a chart |
+
+Reports use the latest captured week unless you name one. "State" means all captured alliances together, not the whole game state.
+
+**Checks.** The five parts always add up to the total exactly, so a misread digit in them is caught: the picture is read again at twice the size, and if it still doesn't add up, that member isn't saved and the reply lists the file. Kills aren't part of the sum; they are only flagged when they fall or jump 5x since the last capture. Names are matched to the same alliance's players of the last 8 weeks with the automatic matcher described above. Doubtful matches are listed but saved as read; there are no buttons for them.
+
+**Partial captures.** The alliance picture says how many members there are. With under 80% of them read, reports mark the alliance `*` and leave it out of the state average, the best-alliance picks and the trends, because a capture that stopped early holds mostly the top ranks.
+
+**Limits.** Up to 200 images per zip, about 2 seconds each (a full alliance takes about 4 minutes), in the same OCR queue as `/ingest`. The images count in `/ops usage` and towards the server's weekly total, but `/detailed` itself is never stopped by the quota. The zip must fit Discord's upload limit (10 MB without boosts): the vm-bot zips these as JPEG, about 7 MB for a full alliance. If a zip would still be too big, the vm-bot lowers the picture quality, then splits it into parts and logs how to import them (the parts after the first need the `alliance` option). Discord refuses an oversized file before the bot sees it, so the bot can't comment on those. Importing the same alliance and week again updates it.
+
 ### Reports
 | Command | Description |
 |---------|-------------|
@@ -359,6 +380,8 @@ WeeklyMetrics (
   PRIMARY KEY (GuildId, ChannelId, WeekStart, PlayerName, MetricType)
 )
 ```
+
+Detailed player stats have their own tables, by server and week but not by channel, so rival players never reach the reports, exports or name matching of `WeeklyMetrics`: `AllianceCapture (GuildId, WeekStart, AllianceTag, AllianceName, Leader, Power, Members, UpdatedAt)` and `PlayerDetail (GuildId, WeekStart, AllianceTag, PlayerName, Power, Kills, Structure, Tech, Troop, Hero, ModVehicle, UpdatedAt)`. They are deleted with the whole server's data, not with one channel's, and aren't in `/data export`.
 
 ### Data retention and deletion
 
@@ -495,7 +518,7 @@ python scripts/benchmark_ocr.py --runs 3 --roster samples/roster.json   # latenc
 bot/
   main.py           # entrypoint
   config.py         # env settings
-  cogs/             # admin, health, help, ingest, ops, planner, reports, trivia
+  cogs/             # admin, detailed, health, help, ingest, ops, planner, reports, trivia
   db/               # SQLite helpers
   ocr/              # Vision-model OCR (oMLX) and response parsing
   reporting/        # markdown + matplotlib

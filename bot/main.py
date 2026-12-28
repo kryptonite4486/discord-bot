@@ -27,6 +27,7 @@ COGS = (
     "bot.cogs.admin",
     "bot.cogs.billing",
     "bot.cogs.data",
+    "bot.cogs.detailed",
     "bot.cogs.gift_reminders",
     "bot.cogs.health",
     "bot.cogs.help_cmd",

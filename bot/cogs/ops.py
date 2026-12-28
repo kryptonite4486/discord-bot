@@ -69,6 +69,12 @@ _RELOAD_DEPENDENCIES: dict[str, tuple[str, ...]] = {
         "bot.ocr.pipeline",
         "bot.ocr",
     ),
+    "bot.cogs.detailed": (
+        "bot.db.database",
+        "bot.utils.parsing",
+        "bot.ocr.detailed",
+        "bot.reporting.detailed",
+    ),
     "bot.cogs.help_cmd": (
         "bot.utils.parsing",
     ),
