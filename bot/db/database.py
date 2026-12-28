@@ -319,6 +319,18 @@ CREATE TABLE IF NOT EXISTS PlayerDetail (
     UpdatedAt   TEXT    NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (GuildId, WeekStart, AllianceTag, PlayerName)
 );
+
+-- Names corrected with /detailed rename: later imports that read ReadName in
+-- this alliance save it as PlayerName. Exact names, unlike PlayerAlias's
+-- look-alike keys: rivals such as Kry0GEN and KryOGeN share a key.
+CREATE TABLE IF NOT EXISTS DetailedAlias (
+    GuildId     TEXT NOT NULL,
+    AllianceTag TEXT NOT NULL,
+    ReadName    TEXT NOT NULL,
+    PlayerName  TEXT NOT NULL,
+    CreatedAt   TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (GuildId, AllianceTag, ReadName)
+);
 """
 
 LEGACY_GUILD_FALLBACK = "legacy"
@@ -2056,7 +2068,9 @@ class Database:
             await self.conn.execute(f"DELETE FROM NameSuggestion {where}", params)
             await self.conn.execute(f"DELETE FROM NameBackfill {where}", params)
             if channel_id is None:
-                for table in ("FreeOcrLink", "AllianceCapture", "PlayerDetail"):
+                for table in (
+                    "FreeOcrLink", "AllianceCapture", "PlayerDetail", "DetailedAlias"
+                ):
                     await self.conn.execute(
                         f"DELETE FROM {table} WHERE GuildId = ?", (guild_id,)
                     )
@@ -2139,6 +2153,88 @@ class Database:
             (guild_id, since, until),
         ) as cursor:
             return [dict(r) for r in await cursor.fetchall()]
+
+    async def detailed_name_weeks(self, guild_id: str, tag: str, player: str) -> set[str]:
+        """Weeks one alliance has a captured player of exactly this name."""
+        async with self.conn.execute(
+            """
+            SELECT WeekStart FROM PlayerDetail
+            WHERE GuildId = ? AND AllianceTag = ? AND PlayerName = ?
+            """,
+            (guild_id, tag, player),
+        ) as cursor:
+            return {row["WeekStart"] async for row in cursor}
+
+    async def detailed_aliases(self, guild_id: str, tag: str) -> dict[str, str]:
+        """{name as read: corrected name} for one alliance."""
+        async with self.conn.execute(
+            """
+            SELECT ReadName, PlayerName FROM DetailedAlias
+            WHERE GuildId = ? AND AllianceTag = ?
+            """,
+            (guild_id, tag),
+        ) as cursor:
+            return {row["ReadName"]: row["PlayerName"] async for row in cursor}
+
+    async def rename_detailed(
+        self, guild_id: str, tag: str, old_name: str, new_name: str
+    ) -> int:
+        """
+        Correct a player's name in every captured week of one alliance, and
+        remember it for later imports. Returns the weeks changed.
+
+        Raises ValueError, changing nothing, if ``old_name`` isn't stored or
+        both names are in the same week (two members, or one read twice).
+        """
+        old_name, new_name = old_name.strip(), new_name.strip()
+        if not old_name or not new_name:
+            raise ValueError("Player names cannot be empty")
+        if old_name == new_name:
+            raise ValueError("Old and new names are the same")
+        async with self._write_lock:
+            old_weeks = await self.detailed_name_weeks(guild_id, tag, old_name)
+            if not old_weeks:
+                raise ValueError(f"No player '{old_name}' in {tag}")
+            both = old_weeks & await self.detailed_name_weeks(guild_id, tag, new_name)
+            if both:
+                raise ValueError(f"Both names are in week(s) {', '.join(sorted(both))}")
+            try:
+                await self.conn.execute(
+                    """
+                    UPDATE PlayerDetail SET PlayerName = ?, UpdatedAt = datetime('now')
+                    WHERE GuildId = ? AND AllianceTag = ? AND PlayerName = ?
+                    """,
+                    (new_name, guild_id, tag, old_name),
+                )
+                # new_name is right as it is (this may undo an earlier rename),
+                # and earlier corrections to old_name now mean new_name.
+                await self.conn.execute(
+                    """
+                    DELETE FROM DetailedAlias
+                    WHERE GuildId = ? AND AllianceTag = ? AND ReadName = ?
+                    """,
+                    (guild_id, tag, new_name),
+                )
+                await self.conn.execute(
+                    """
+                    UPDATE DetailedAlias SET PlayerName = ?
+                    WHERE GuildId = ? AND AllianceTag = ? AND PlayerName = ?
+                    """,
+                    (new_name, guild_id, tag, old_name),
+                )
+                await self.conn.execute(
+                    """
+                    INSERT OR REPLACE INTO DetailedAlias
+                        (GuildId, AllianceTag, ReadName, PlayerName)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (guild_id, tag, old_name, new_name),
+                )
+                await self.conn.commit()
+            except Exception:
+                await self.conn.rollback()
+                raise
+        return len(old_weeks)
 
     async def guilds_with_data(self) -> set[str]:
         async with self.conn.execute(
@@ -2229,6 +2325,7 @@ class Database:
                 "NameBackfill",
                 "AllianceCapture",
                 "PlayerDetail",
+                "DetailedAlias",
             ):
                 await self.conn.execute(
                     f"DELETE FROM {table} WHERE GuildId = ?", (guild_id,)

@@ -247,7 +247,7 @@ On Free, the reply adds a 🔒 line when automatic matching would have matched m
 
 ### Detailed player stats (listed servers only)
 
-`/detailed` imports the vm-bot's `detailed` captures: one zip per alliance, rivals included, with one picture per member showing total power, kills, and Structure, Tech, Troop, Hero and Mod Vehicle Power. It is registered only in the servers listed in `DETAILED_GUILD_IDS` (comma-separated IDs in `.env`; recreate the container with `docker compose up -d` after a change) and in `CONTROL_GUILD_ID`, where only `BOT_OWNER_IDS` can use it. It isn't tied to a plan yet; `Detailed.refusal` in `bot/cogs/detailed.py` is the one place to change when it becomes a Command feature. In a listed server every member can use it, imports included, as with `/ingest`; the server can limit that under Server Settings → Integrations. A full alliance (about 100 images) is over the per-person rate limit of 60 images, so in practice importing one takes Manage Server (180) or being an operator (exempt). Each server has its own data. Replies are visible only to the person who runs the command, except that an import finishing more than 15 minutes after the command posts its summary in the channel.
+`/detailed` imports the vm-bot's `detailed` captures: one zip per alliance, rivals included, with one picture per member showing total power, kills, and Structure, Tech, Troop, Hero and Mod Vehicle Power. It is registered only in the servers listed in `DETAILED_GUILD_IDS` (comma-separated IDs in `.env`; recreate the container with `docker compose up -d` after a change) and in `CONTROL_GUILD_ID`, where only `BOT_OWNER_IDS` can use it. It isn't tied to a plan yet; `Detailed.refusal` in `bot/cogs/detailed.py` is the one place to change when it becomes a Command feature. In a listed server every member can use it, imports included, as with `/ingest` (only `/detailed rename` needs Administrator); the server can limit that under Server Settings → Integrations. A full alliance (about 100 images) is over the per-person rate limit of 60 images, so in practice importing one takes Manage Server (180) or being an operator (exempt). Each server has its own data. Replies are visible only to the person who runs the command, except that an import finishing more than 15 minutes after the command posts its summary in the channel.
 
 | Command | Description |
 |---------|-------------|
@@ -256,11 +256,14 @@ On Free, the reply adds a 🔒 line when automatic matching would have matched m
 | `/detailed top <metric> [alliance] [week] [limit]` | Top players in one category, in one alliance or all of them |
 | `/detailed trend <metric> [alliance] [weeks]` | One category over time: each alliance's average and the state's, or one alliance's members (default 12 weeks, up to 104), with a chart |
 | `/detailed growth <metric> [alliance] [weeks] [limit]` | Who gained the most between their first and latest capture in the period. Players who changed alliance keep their history |
+| `/detailed rename <alliance> <old_name> <new_name>` | Correct a misread name in every captured week of one alliance (Administrator only) |
 | `/detailed player <name> [weeks]` | One player's breakdown by week, growth, and rank in their alliance and the state, with a chart |
 
 Reports use the latest captured week unless you name one. "State" means all captured alliances together, not the whole game state.
 
 **Checks.** The five parts always add up to the total exactly, so a misread digit in them is caught: the picture is read again at twice the size, and if it still doesn't add up, that member isn't saved and the reply lists the file. Kills aren't part of the sum; they are only flagged when they fall or jump 5x since the last capture. Names are matched to the same alliance's players of the last 8 weeks with the automatic matcher described above. Doubtful matches are listed but saved as read; there are no buttons for them.
+
+**Correcting names.** The matcher follows the first stored spelling, so a name misread in its first import stays wrong until someone runs `/detailed rename` (`/admin rename-player` only covers the weekly metrics). It takes a backup first and changes nothing if both names are in the same week, since those look like two players. If the names are in different weeks, their history is joined. The correction is remembered per alliance (`DetailedAlias`), and later imports that read the old name are saved under the new one, unless both names are in the same zip. Renaming back undoes it.
 
 **Partial captures.** The alliance picture says how many members there are. With under 80% of them read, reports mark the alliance `*` and leave it out of the state average, the best-alliance picks and the trends, because a capture that stopped early holds mostly the top ranks.
 
@@ -381,7 +384,7 @@ WeeklyMetrics (
 )
 ```
 
-Detailed player stats have their own tables, by server and week but not by channel, so rival players never reach the reports, exports or name matching of `WeeklyMetrics`: `AllianceCapture (GuildId, WeekStart, AllianceTag, AllianceName, Leader, Power, Members, UpdatedAt)` and `PlayerDetail (GuildId, WeekStart, AllianceTag, PlayerName, Power, Kills, Structure, Tech, Troop, Hero, ModVehicle, UpdatedAt)`. They are deleted with the whole server's data, not with one channel's, and aren't in `/data export`.
+Detailed player stats have their own tables, by server and week but not by channel, so rival players never reach the reports, exports or name matching of `WeeklyMetrics`: `AllianceCapture (GuildId, WeekStart, AllianceTag, AllianceName, Leader, Power, Members, UpdatedAt)` and `PlayerDetail (GuildId, WeekStart, AllianceTag, PlayerName, Power, Kills, Structure, Tech, Troop, Hero, ModVehicle, UpdatedAt)`, plus `DetailedAlias (GuildId, AllianceTag, ReadName, PlayerName, CreatedAt)` for corrected names. They are deleted with the whole server's data, not with one channel's, and aren't in `/data export`.
 
 ### Data retention and deletion
 
