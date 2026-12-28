@@ -41,7 +41,7 @@ class MetricConfigTests(unittest.TestCase):
         self.assertNotIn("auto", DATASET_KINDS)
         self.assertEqual(
             set(DATASET_KINDS),
-            {"versus", "tech", "power", "kills", "general", "arena"},
+            {"versus", "tech", "kills", "general", "arena"},
         )
         for metric in (*LEADERBOARD_DATASETS.values(), *MEMBER_CARD_DATASETS.values()):
             self.assertIn(metric, METRIC_TYPES)
@@ -158,7 +158,7 @@ class EvaluateTests(unittest.TestCase):
         previous = {"a": 1_078_263, "b": 1_005_842}
         alert = _evaluate("Kills", "Kills", values, previous)
         self.assertIsNotNone(alert)
-        self.assertIn("dataset:power", alert)
+        self.assertIn("**Power** leaderboard", alert)
 
     def test_kills_going_up_quiet(self) -> None:
         values = {"A": 1_100_000}

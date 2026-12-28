@@ -1,9 +1,11 @@
-"""Catch screenshots ingested under the wrong dataset, and impossible values.
+"""Catch screenshots ingested under the wrong dataset, and unlikely values.
 
-Some screens look identical in game (General vs Arena member cards, Power vs
-Kills leaderboards), so the easiest mistake is picking the wrong dataset. These
+Some screens look identical in game (General vs Arena member cards, the Power
+and Kills leaderboards), so the easiest mistake is picking the wrong dataset. These
 checks compare a fresh batch of values with what is already stored. They only
-warn; the caller still saves the data.
+warn; the caller still saves the data. Values that can't be right on their own
+(Power under 1M, a lost K/M/B suffix) never get here: parse_metric_value
+refuses them.
 
 Two kinds of check:
 
@@ -28,7 +30,7 @@ if TYPE_CHECKING:
     from bot.db import Database
 
 # Total Power rarely falls by 75%+ week over week; that suggests Arena Power
-# (member cards) or Kills (leaderboard).
+# cards.
 POWER_DROP_MIN = 0.25
 # Weekly Power growth has peaked around +75%; 5x+ is a misread, typically a
 # dropped decimal ("38.5M" read as 385M).
@@ -67,8 +69,7 @@ _POWER_DROPPED = _Rule(
     flagged=lambda value, ref: ref > 0 and value <= ref * POWER_DROP_MIN,
     message=(
         "{n} of {total} Power value(s) dropped 75%+ from the previous week — "
-        "is this an **Arena Power** (`dataset:arena`) or **Kills** "
-        "(`dataset:kills`) screenshot?"
+        "is this an **Arena Power** (`dataset:arena`) screenshot?"
     ),
 )
 _POWER_JUMPED = _Rule(
@@ -85,8 +86,8 @@ _KILLS_WRONG = _Rule(
     flagged=lambda value, ref: value < ref or (ref > 0 and value >= ref * KILLS_JUMP_MAX),
     message=(
         "{n} of {total} Kills total(s) went down or jumped 5x+ from before — "
-        "is this a **Power** screenshot? (`dataset:power`) Otherwise check "
-        "player names."
+        "is this the **Power** leaderboard? (Power comes from member cards, "
+        "`dataset:general`.) Otherwise check player names."
     ),
 )
 

@@ -245,7 +245,7 @@ def _cog(db: Database) -> Ingest:
 
 def _result(*rows: tuple[str, str, float]) -> OCRResult:
     return OCRResult(
-        kind="power",
+        kind="general",
         metrics=[ExtractedMetric(name, metric, value) for name, metric, value in rows],
         raw_text="",
         warnings=[],
@@ -266,7 +266,7 @@ class _IngestCase(_DbCase):
         image = ImageSource(key="k", filename="s.png", data=b"")
         with patch("bot.cogs.ingest.extract_metrics_from_image", return_value=_result(*rows)):
             return await self.cog._process_attachments(
-                [image], "power", week, G, C, uploader_id=uploader
+                [image], "general", week, G, C, uploader_id=uploader
             )
 
 

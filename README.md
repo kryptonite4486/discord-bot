@@ -223,7 +223,7 @@ Week accepts `YYYY-MM-DD`, `current`, or `last` (normalized to that week's Sunda
 **In-game renames (Alliance and Command).** A player who renames themselves in the game shows up as a brand-new name in the same week that a known player stops appearing. After matching, each name still left as a new player is compared with the channel's players who have rows in the last 2 weeks but none in the upload's week (and aren't in the upload). The reply lists a likely pair as 🔁 `` `NewName` may be `OldName` renamed `` with **Renamed — merge history** / **Different player** buttons; it is never merged automatically. A pair needs stats that fit, on every metric both have:
 
 - member cards: HQ level equal or one higher, and Power (or Arena Power) within 10% of the old name's last value;
-- Power or Kills leaderboards: within 10%, and Kills never lower;
+- Kills leaderboard: within 10%, and never lower;
 - VS and Tech points swing too much week to week, so they never suggest a rename on their own (a VS or Tech upload suggests none).
 
 It is suggested only when it is unambiguous: the new name fits exactly one missing player, and no other new name in the upload fits that player. That rule is what keeps a leaver and an unrelated joiner apart: two leavers with similar Power and one joiner, or one leaver and two joiners, give no suggestion. Pairs answered **Different player**, names with a "no stored player" alias, and old names already merged into someone else are skipped. A chain (A renamed to B, later to C) leaves both A and B missing when C appears; unless the A→B suggestion is still open (then only B, the newest, is offered), that's ambiguous and nothing is suggested. `/admin rename-player` remains the manual path. Pasted rows (`/ingest text`) are checked the same way. On Free, the 🔒 line also counts the renames that would have been flagged.
@@ -323,7 +323,7 @@ Cross-server play shows players' Discord display names and server names to the o
 
 ## Dataset is always named
 
-Every image import names its dataset: `versus`, `tech`, `general`, `power`, `arena` or `kills`. There is no channel that reads posted screenshots automatically; use `/ingest image`, `/ingest zip` or `/ingest batch`.
+Every image import names its dataset: `versus`, `tech`, `general`, `arena` or `kills`. There is no channel that reads posted screenshots automatically; use `/ingest image`, `/ingest zip` or `/ingest batch`.
 
 ### Screenshot types
 
@@ -332,11 +332,14 @@ Every image import names its dataset: `versus`, `tech`, `general`, `power`, `are
 | **general** | Member cards / profile (HQ icon + Power `65.4M`) | `HQLevel`, `Power` |
 | **versus** | Ranked list with points | `VersusPoints` |
 | **tech** | Same layout as versus | `TechContribution` |
-| **power** | Ranked list with total power | `Power` |
-| **kills** | Same layout as power; lifetime kill totals | `Kills` |
+| **kills** | Ranked list with lifetime kill totals | `Kills` |
 | **arena** | Same member cards as general, lower power figure (arena power) | `ArenaPower` (HQ level is ignored) |
 
-There is no auto-detect: every image import names its dataset. Two pairs of screens look identical (general vs arena member cards, and power vs kills leaderboards), so after OCR the bot compares each upload with stored history and flags (🚩) likely mix-ups. Arena Power is part of total Power, so within the same week it can never be higher. Whichever of a week's General/Power and Arena uploads arrives second is checked against the other: a player whose Arena Power is more than 5% above their total Power is named as a likely misread (value or name), and many players with equal values (within 5%) are flagged as a probable dataset mix-up. Comparisons stay within one week, so player growth can't cause false alarms. Across weeks, it flags Power that drops 75%+ or jumps 5x or more (usually a dropped decimal, e.g. 38.5M read as 385M; real weekly growth has peaked around +75%), and Kills totals that go down or jump 5x or more. A screenshot is flagged when at least 3 rows (or 30% of comparable rows) trip a check. Data is still saved. If a flag is right, re-upload under the correct dataset; the rows saved under the wrong metric remain until removed from the database by hand (there is no delete command yet).
+**Power comes from member cards only.** The in-game Power leaderboard used to be a dataset of its own (`power`), but it wrote the same `Power` metric as `general`, so whichever was uploaded last won and week-to-week charts mixed two sources. It was removed; stored values and the Power reports are unaffected.
+
+**Refused values.** Every number is copied from the screen as text and converted by the bot. A value that can't be right is not saved, and the reply lists it (⚠️ Not saved): a decimal without its K/M/B suffix (`65.4` for `65.4M`), or Power or Arena Power under 1M. The rest of the screenshot is saved. `/add` and `/ingest text` follow the same rule.
+
+There is no auto-detect: every image import names its dataset. General and arena member cards look identical (and the Power leaderboard, which isn't imported, looks like the Kills one), so after OCR the bot compares each upload with stored history and flags (🚩) likely mix-ups. Arena Power is part of total Power, so within the same week it can never be higher. Whichever of a week's General and Arena uploads arrives second is checked against the other: a player whose Arena Power is more than 5% above their total Power is named as a likely misread (value or name), and many players with equal values (within 5%) are flagged as a probable dataset mix-up. Comparisons stay within one week, so player growth can't cause false alarms. Across weeks, it flags Power that drops 75%+ or jumps 5x or more (usually a dropped decimal, e.g. 38.5M read as 385M; real weekly growth has peaked around +75%), and Kills totals that go down or jump 5x or more. A screenshot is flagged when at least 3 rows (or 30% of comparable rows) trip a check. Flagged data is still saved. If a flag is right, re-upload under the correct dataset; the rows saved under the wrong metric remain until removed from the database by hand (there is no delete command yet).
 
 `ArenaPower` and `Kills` are snapshots like `Power`: each week stores the latest value, and multi-week reports show the change. For Kills, that change is kills gained over the period.
 

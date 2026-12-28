@@ -166,14 +166,14 @@ class AliasMatchingTests(_DbCase):
 
         async def upload(value: float) -> str:
             result = OCRResult(
-                kind="power",
+                kind="general",
                 metrics=[ExtractedMetric("Guogila", "Power", value)],
                 raw_text="",
                 warnings=[],
             )
             image = ImageSource(key="k", filename="s.png", data=b"")
             with patch("bot.cogs.ingest.extract_metrics_from_image", return_value=result):
-                return await ingest._process_attachments([image], "power", W3, "10", "1")
+                return await ingest._process_attachments([image], "general", W3, "10", "1")
 
         # Before: the misread is a stored (split) player of its own.
         self.assertNotIn("🔤", await upload(95e6))

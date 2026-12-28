@@ -18,6 +18,7 @@ from discord.ext import commands
 
 from bot.config import DATASET_KINDS, resolve_metric
 from bot.ocr import OCRResult, VisionOCR, extract_metrics_from_image
+from bot.ocr.pipeline import NOT_SAVED
 from bot.ocr.vision import VisionOCRError
 from bot.utils.abuse import ensure_ocr_allowed
 from bot.utils.archive import (
@@ -47,7 +48,7 @@ from bot.utils.tiers import ensure_channel, lowest_tier_with, requires_feature
 from bot.utils.plausibility import check_batch
 from bot.utils.parsing import (
     format_value,
-    parse_numeric_value,
+    parse_metric_value,
     parse_pasted_rows,
     parse_week_start,
 )
@@ -70,11 +71,21 @@ DATASET_CHOICES = [
     app_commands.Choice(name="Versus", value="versus"),
     app_commands.Choice(name="Tech", value="tech"),
     app_commands.Choice(name="General (HQ+Power)", value="general"),
-    app_commands.Choice(name="Power leaderboard", value="power"),
     app_commands.Choice(name="Arena Power (member cards)", value="arena"),
     app_commands.Choice(name="Kills leaderboard", value="kills"),
 ]
+# Refused values listed per screenshot (or paste) in the reply.
+MAX_REFUSED_LINES = 5
 DATASET_USAGE = ", ".join(DATASET_KINDS)
+
+
+def _refused_lines(warnings: Sequence[str]) -> list[str]:
+    """Reply lines for values parse_metric_value refused (they have no row)."""
+    refused = [w for w in warnings if w.startswith(NOT_SAVED)]
+    lines = [f"⚠️ {w}" for w in refused[:MAX_REFUSED_LINES]]
+    if len(refused) > MAX_REFUSED_LINES:
+        lines.append(f"⚠️ …and {len(refused) - MAX_REFUSED_LINES} more not saved")
+    return lines
 
 
 def _is_image_attachment(attachment: discord.Attachment) -> bool:
@@ -479,8 +490,8 @@ class Ingest(commands.Cog):
             guild_id = guild_id_from_interaction(interaction)
             channel_id = channel_id_from_interaction(interaction)
             week_start = await self._default_week(week, guild_id)
-            hq_val = parse_numeric_value(hq)
-            power_val = parse_numeric_value(power)
+            hq_val = parse_metric_value("HQLevel", hq)
+            power_val = parse_metric_value("Power", power)
             await self.bot.db.upsert_metric(
                 guild_id,
                 week_start,
@@ -533,7 +544,7 @@ class Ingest(commands.Cog):
             guild_id = guild_id_from_interaction(interaction)
             channel_id = channel_id_from_interaction(interaction)
             week_start = await self._default_week(week, guild_id)
-            numeric = parse_numeric_value(value)
+            numeric = parse_metric_value(metric_type, value)
             await self.bot.db.upsert_metric(
                 guild_id,
                 week_start,
@@ -1012,6 +1023,13 @@ class Ingest(commands.Cog):
         """
         rows = parse_pasted_rows(data)
         payload: list[tuple[str, str, str, float]] = []
+        rejected: list[str] = []
+
+        def add(name: str, metric: str, raw: str) -> None:
+            try:
+                payload.append((week_start, name, metric, parse_metric_value(metric, raw)))
+            except ValueError as exc:
+                rejected.append(f"{NOT_SAVED}{metric} for {name.strip()}: {exc}")
 
         if dataset == "general":
             for row in rows:
@@ -1023,8 +1041,8 @@ class Ingest(commands.Cog):
                     power = row[-1]
                     hq = row[-2]
                     name = " ".join(row[:-2])
-                payload.append((week_start, name, "HQLevel", parse_numeric_value(hq)))
-                payload.append((week_start, name, "Power", parse_numeric_value(power)))
+                add(name, "HQLevel", hq)
+                add(name, "Power", power)
         else:
             metric = resolve_metric(dataset)
             for row in rows:
@@ -1032,7 +1050,7 @@ class Ingest(commands.Cog):
                     continue
                 value = row[-1]
                 name = " ".join(row[:-1])
-                payload.append((week_start, name, metric, parse_numeric_value(value)))
+                add(name, metric, value)
 
         reads = [name.strip() for _, name, _, _ in payload]
         resolution = await self._resolve_names(
@@ -1046,7 +1064,7 @@ class Ingest(commands.Cog):
             for read, (week, _, metric, value) in zip(reads, payload)
         ]
         count = await self.bot.db.upsert_metrics(guild_id, payload, channel_id=channel_id)
-        notes = resolution.alerts_for(reads, set())
+        notes = _refused_lines(rejected) + resolution.alerts_for(reads, set())
         if upsell := resolution.upsell_line():
             notes.append(upsell)
         suggestions = await self._store_suggestions(
@@ -1246,7 +1264,8 @@ class Ingest(commands.Cog):
                 status = f"**{count}** row(s)"
             else:
                 empty += 1
-                status = "⚠️ no players found"
+                refused = any(w.startswith(NOT_SAVED) for w in outcome.warnings)
+                status = "⚠️ nothing saved" if refused else "⚠️ no players found"
             per_file.append(
                 f"• `{image.filename}` — {status}" + "".join(f"\n  {a}" for a in alerts)
             )
@@ -1707,6 +1726,7 @@ class Ingest(commands.Cog):
                 values,
             )
         ]
+        alerts.extend(_refused_lines(result.warnings))
         alerts.extend(resolution.alerts_for(reads, shown))
         count = await self.bot.db.upsert_metrics(
             guild_id, payload, channel_id=channel_id
@@ -1719,6 +1739,7 @@ class Ingest(commands.Cog):
             *alerts,
             "",
         ]
+        lines.extend(f"⚠️ {w}" for w in result.warnings if not w.startswith(NOT_SAVED))
         for m in result.metrics[:20]:
             lines.append(
                 f"• {m.player_name} — {m.metric_type}: "
@@ -1726,8 +1747,6 @@ class Ingest(commands.Cog):
             )
         if len(result.metrics) > 20:
             lines.append(f"_…and {len(result.metrics) - 20} more_")
-        for w in result.warnings:
-            lines.append(f"⚠️ {w}")
         log.info(
             "OCR saved %d rows kind=%s week=%s guild=%s channel=%s file=%s",
             count,

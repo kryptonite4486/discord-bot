@@ -12,6 +12,8 @@ WEEK_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 POWER_SUFFIX_RE = re.compile(
     r"^\s*([\d.,]+)\s*([KkMmBb])?\s*$"
 )
+# A decimal with no K/M/B after it: "65.4", "39.0", "65,4" (but not "167,040").
+LOST_SUFFIX_RE = re.compile(r"(\.\d*|,\d{1,2})$")
 NUMBER_IN_TEXT_RE = re.compile(r"[\d,.]+")
 
 
@@ -91,6 +93,29 @@ def parse_numeric_value(raw: str | int | float) -> float:
         mult = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}[suffix.lower()]
         # round() drops float noise such as 8.3M -> 8300000.000000001
         value = round(value * mult, 6)
+    return value
+
+
+# Below this a Power or Arena Power value has lost its scale ("65.4M" read as
+# 65.4, or as "65.4K"). The lowest real one stored has been well above it.
+MIN_POWER = 1_000_000
+
+
+def parse_metric_value(metric_type: str, raw: str | int | float) -> float:
+    """
+    ``parse_numeric_value``, refusing values ``metric_type`` can't have.
+
+    Every metric is a whole number in game, so a decimal is only real with a
+    K/M/B suffix: "65.4" is "65.4M" with the suffix lost, and so is "39.0".
+    Raises ValueError with a message fit to show the uploader.
+    """
+    value = parse_numeric_value(raw)
+    text = str(raw).strip()
+    lost_suffix = LOST_SUFFIX_RE.search(text) is not None
+    if value != int(value) or (lost_suffix and value < 1_000):
+        raise ValueError(f"'{text}' looks like it lost its K/M/B suffix")
+    if metric_type in {"Power", "ArenaPower"} and value < MIN_POWER:
+        raise ValueError(f"'{text}' is too low for power (under 1M); is the M missing?")
     return value
 
 

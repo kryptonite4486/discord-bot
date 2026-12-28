@@ -21,6 +21,30 @@ from bot.ocr.vision import (  # noqa: E402
 
 
 class VisionJsonParseTests(unittest.TestCase):
+    def test_leaderboard_prompt_asks_for_verbatim_value(self) -> None:
+        for kind in ("versus", "tech", "kills"):
+            for roster in (None, ["Alice"]):
+                with self.subTest(kind=kind, roster=roster):
+                    prompt = _prompt_for_kind(kind, roster)
+                    self.assertIn("copied exactly as displayed", prompt)
+                    self.assertIn('"value":"167,040"', prompt)
+
+    def test_refused_values_are_reported_and_left_out(self) -> None:
+        rows = [{"player": "A", "value": 73.7}, {"player": "B", "value": "73.7M"}]
+        metrics, warnings = _rows_to_metrics(rows, kind="versus")
+        self.assertEqual([(m.player_name, m.value) for m in metrics], [("B", 73_700_000.0)])
+        self.assertEqual(len(warnings), 1)
+        self.assertTrue(warnings[0].startswith("Not saved: VersusPoints for A"), warnings)
+
+        # A card with a bad power keeps its HQ level.
+        cards = [{"player": "A", "hq": 24, "power": "65.4"}]
+        metrics, warnings = _rows_to_metrics(cards, kind="general")
+        self.assertEqual([m.metric_type for m in metrics], ["HQLevel"])
+        self.assertIn("Power for A", warnings[0])
+        metrics, warnings = _rows_to_metrics(cards, kind="arena")
+        self.assertEqual(metrics, [])
+        self.assertIn("ArenaPower for A", warnings[0])
+
     def test_strip_markdown_fence(self) -> None:
         raw = '```json\n[{"player":"Alice","value":1000}]\n```'
         payload = _strip_json_payload(raw)

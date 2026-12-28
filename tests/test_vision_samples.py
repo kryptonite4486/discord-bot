@@ -81,13 +81,14 @@ class VisionSampleTests(unittest.TestCase):
             m.player_name: m.value for m in result.metrics if m.metric_type == metric
         }
 
-    def test_power_leaderboard(self) -> None:
-        values = self._by_metric(self._extract("power_leaderboard.png", "power"), "Power")
-        self.assertEqual(values.get("EnemyHelicopter"), 112_257_938.0)
-        self.assertEqual(values.get("KBeezCONC"), 65_521_967.0)
-        self.assertEqual(values.get("zena75"), 30_658_131.0)
-        self.assertIn(56_705_138.0, values.values())
-        self.assertIn(33_644_447.0, values.values())
+    def test_abbreviated_values_keep_their_suffix_in_a_leaderboard_dataset(self) -> None:
+        # Asked for a number, the model read this screen's "50.0M" as 50.0.
+        values = self._by_metric(
+            self._extract("general_members.png", "versus"), "VersusPoints"
+        )
+        self.assertEqual(values.get("Space C0wboy"), 50_000_000.0)
+        self.assertEqual(values.get("EnemyHelicopter"), 99_100_000.0)
+        self.assertEqual(len(values), 7)
 
     def test_versus_leaderboard(self) -> None:
         values = self._by_metric(

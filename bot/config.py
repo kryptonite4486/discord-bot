@@ -230,10 +230,11 @@ METRIC_ALIASES = {
 
 # Screenshot dataset kinds. Leaderboards are ranked "name + value" lists;
 # member cards are the grid with an HQ level and a power figure per player.
+# Total Power comes only from "general": the in-game Power leaderboard fed the
+# same metric, so whichever was uploaded last won.
 LEADERBOARD_DATASETS = {
     "versus": "VersusPoints",
     "tech": "TechContribution",
-    "power": "Power",
     "kills": "Kills",
 }
 # Member-card kind -> metric for the card's power figure. "general" also keeps
