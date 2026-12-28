@@ -264,7 +264,7 @@ Reports use the latest captured week unless you name one. "State" means all capt
 
 **Partial captures.** The alliance picture says how many members there are. With under 80% of them read, reports mark the alliance `*` and leave it out of the state average, the best-alliance picks and the trends, because a capture that stopped early holds mostly the top ranks.
 
-**Limits.** Up to 200 images per zip, about 2 seconds each (a full alliance takes about 4 minutes), in the same OCR queue as `/ingest`. The images count in `/ops usage` and towards the server's weekly total, but `/detailed` itself is never stopped by the quota. The zip must fit Discord's upload limit (10 MB without boosts): the vm-bot zips these as JPEG, about 7 MB for a full alliance. Importing the same alliance and week again updates it.
+**Limits.** Up to 200 images per zip, about 2 seconds each (a full alliance takes about 4 minutes), in the same OCR queue as `/ingest`. The images count in `/ops usage` and towards the server's weekly total, but `/detailed` itself is never stopped by the quota. The zip must fit Discord's upload limit (10 MB without boosts): the vm-bot zips these as JPEG, about 7 MB for a full alliance. If a zip would still be too big, the vm-bot lowers the picture quality, then splits it into parts and logs how to import them (the parts after the first need the `alliance` option). Discord refuses an oversized file before the bot sees it, so the bot can't comment on those. Importing the same alliance and week again updates it.
 
 ### Reports
 | Command | Description |

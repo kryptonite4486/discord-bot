@@ -414,6 +414,18 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
 
 
 class CommandTests(DbCase):
+    async def test_too_big_or_not_a_zip_says_what_to_do(self) -> None:
+        c = cog.Detailed(SimpleNamespace(db=self.db))
+        for name, size, expected in (
+            ("d.zip", 60 * 2**20, "is 60 MB; the limit is 50 MB"),
+            ("d.png", 10, "isn't a .zip file"),
+        ):
+            reply = AsyncMock()
+            inter = SimpleNamespace(response=SimpleNamespace(send_message=reply))
+            archive = SimpleNamespace(filename=name, content_type=None, size=size)
+            await c.detailed_import.callback(c, inter, archive)
+            self.assertIn(expected, reply.await_args.args[0])
+
     async def test_import_then_reports(self) -> None:
         """The slash commands themselves, with a stand-in interaction."""
         buf = io.BytesIO()

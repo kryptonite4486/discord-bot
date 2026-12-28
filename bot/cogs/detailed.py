@@ -131,6 +131,18 @@ def match_players(
     return players, renames, suggested_names(matches), odd_kills
 
 
+def too_big_message(archive: discord.Attachment) -> str:
+    """Only seen on boosted servers: elsewhere Discord refuses the file first."""
+    return (
+        f"`{archive.filename}` is {archive.size / 2**20:.0f} MB; the limit is "
+        f"{MAX_ZIP_UPLOAD_BYTES // 2**20} MB, and nothing was imported.\n"
+        "• The current vm-bot keeps its zips under 10 MB. If this one holds .png files, "
+        "it's from an older version: update `bot.py` and capture the alliance again.\n"
+        "• Or put the images in smaller zips and import each one, with the `alliance` "
+        "option set to the tag for those without the `001_alliance` picture."
+    )
+
+
 def _listed(title: str, items: Sequence[str]) -> list[str]:
     if not items:
         return []
@@ -194,12 +206,15 @@ class Detailed(commands.Cog):
         week: str | None = None,
         alliance: str | None = None,
     ) -> None:
-        if not _is_zip_attachment(archive) or archive.size > MAX_ZIP_UPLOAD_BYTES:
+        if not _is_zip_attachment(archive):
             await interaction.response.send_message(
-                f"`{archive.filename}` isn't a .zip file under "
-                f"{MAX_ZIP_UPLOAD_BYTES // (1024 * 1024)} MB.",
+                f"`{archive.filename}` isn't a .zip file. Pick the zip the vm-bot made "
+                "for one alliance.",
                 ephemeral=True,
             )
+            return
+        if archive.size > MAX_ZIP_UPLOAD_BYTES:
+            await interaction.response.send_message(too_big_message(archive), ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         # Shares /ingest's queue (one vision request at a time, bot-wide) and
