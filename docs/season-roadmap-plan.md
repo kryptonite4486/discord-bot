@@ -20,8 +20,9 @@ written; where the build differs, this list wins:
 - **Season advice** is also the first finding, so the model can pick it.
 - **Model picks** only guide the summary and are logged beside the default order.
 - **Season length** (45 days) is unconfirmed, and so is the high-spend advice.
-- **Dinosaur Origin, Moonlit Elegy and the break between seasons** have draft
-  advice waiting for approval: `docs/season-advice-review.md`.
+- **Dinosaur Origin** advice was approved on 2026-12-29. **Moonlit Elegy and the
+  break between seasons** have draft advice waiting for approval:
+  `docs/season-advice-review.md`.
 - **Not built:** `/ops playbooks`, saved profiles.
 
 Goal: `/detailed roadmap` gives one player a growth plan that fits their

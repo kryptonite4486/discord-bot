@@ -167,6 +167,18 @@ class PlaybookTests(unittest.TestCase):
                 self.assertEqual(a.get("draft", False) and a["id"] in live, False, a["id"])
             self.assertTrue(drafts)
 
+    def test_approved_seasons_are_live(self) -> None:
+        live = {}
+        for key in playbook.seasons():
+            season = playbook.season_on(key, START.isoformat(), START)
+            live[key] = playbook.has_advice(season)
+            self.assertEqual(any(a.season for a in playbook.advice_for({"hero_gap"}, season)), live[key], key)
+        self.assertEqual(live, {"everfrost": True, "dinosaur-origin": True, "moonlit-elegy": False})
+        season = playbook.season_on("dinosaur-origin", START.isoformat(), START)
+        advice = playbook.advice_for({"hero_gap"}, season, faction="Blood Rose")
+        self.assertEqual((advice[0].id, advice[0].confirmed), ("s3-hold", True))
+        self.assertIn("Licia, the new Blood Rose hero", advice[0].text)
+
     def test_all_advice_fits_the_card_and_the_writer(self) -> None:
         conditions = playbook.CONDITIONS - {"balanced"}
         for key in playbook.seasons():

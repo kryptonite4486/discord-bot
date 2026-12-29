@@ -140,6 +140,9 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_season_without_advice_says_so(self) -> None:
         text = await self._setup(state=700)
         self.assertIn("Dinosaur Origin: about week 5", text)
+        self.assertIn("gives advice for it", text)
+        text = await self._setup(season="moonlit-elegy", season_start="2026-12-20")
+        self.assertIn("Moonlit Elegy", text)
         self.assertIn("no advice for it yet", text)
 
     async def test_a_real_date_is_compared_and_shared(self) -> None:

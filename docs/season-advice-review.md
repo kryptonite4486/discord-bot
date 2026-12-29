@@ -1,6 +1,7 @@
 # Season advice for review
 
-Status: **drafts, 2026-12-29. None of this is shown to players yet.** Advice marked
+Status, 2026-12-29: **Dinosaur Origin (Season 3) is approved. Moonlit Elegy and the
+advice between seasons are still drafts, not shown to players.** Advice marked
 `"draft": true` in `bot/roadmap/playbooks/` is left out of roadmaps until it's
 approved; approving a line means removing that mark.
 
@@ -13,14 +14,15 @@ approved; approving a line means removing that mark.
 - `{hero}` becomes the season hero of the player's faction, or lists all three.
 
 
-## Dinosaur Origin (Season 3)
+## Dinosaur Origin (Season 3): approved 2026-12-29
 
-Heroes: Licia (Blood Rose), Liliana (Wings of Dawn), Dodomeki (Guard of Order).
+Heroes: Licia (Blood Rose), Liliana (Wings of Dawn), Dodomeki (Guard of Order). Confirmed
+2026-12-29. Names change with the game's default language, so they can differ by region.
 
 | Phases | Advice | Notes |
 |---|---|---|
-| pre-season, opening | Hold hero fragments and recruitment tickets for {hero}. | Unconfirmed |
-| middle | Put saved hero fragments into {hero}. | Unconfirmed |
+| pre-season, opening | Hold hero fragments and recruitment tickets for {hero}. |  |
+| middle | Put saved hero fragments into {hero}. |  |
 | closing | Take your season hero to 4 stars if you're close, then save hero fragments and recruitment tickets for next season. |  |
 | pre-season, opening, middle | Take the new hero to 4 stars, not 5: 4 stars takes 475 fragments in total, and the fifth star alone takes 500. |  |
 | opening, middle | Keep your built heroes in the squad until the new one is stronger. | Unconfirmed |
@@ -33,7 +35,7 @@ Heroes: Licia (Blood Rose), Liliana (Wings of Dawn), Dodomeki (Guard of Order).
 | closing | Spend your Ancient Dino Eggs before the season shop closes. |  |
 | pre-season, opening | Raise your HQ once the season buildings no longer need the builders. | Only if HQ is behind |
 | pre-season, opening, middle | Build one season hero at a time: the one that matches your main squad, to 4 stars. | Free only. Our own judgment |
-| pre-season, opening | If you buy anything, guides put Wartime Investment first, then the Season Journey. | Low spend only |
+| pre-season, opening | If you buy anything, season pass and seasonal builder first; Wartime Investment only if budget allows. | Low spend only |
 | opening, middle | After the matching hero reaches 4 stars, look at its exclusive weapon before a second hero's stars. | High spend only. Unconfirmed |
 
 Left out because guides contradict each other:
@@ -41,7 +43,9 @@ Left out because guides contradict each other:
 - Leftover Fern Leaves and Cretaceous Scales: one guide says they're lost, another that holding them may pay out.
 - Bones & Eggs Boom doubles rewards in the second half, but guides disagree on whether daily attempts are halved too.
 
-## Moonlit Elegy (Season 4)
+## Moonlit Elegy (Season 4): draft
+
+No first-hand details yet: everything here comes from guides.
 
 | Phases | Advice | Notes |
 |---|---|---|
@@ -65,7 +69,7 @@ Left out because guides contradict each other:
 - Red Star awakening of season 1 heroes: two guides say it comes with this season, one says later. It may need a 5-star hero.
 - Unspent building currency at the end: some guides say it raises the final reward, others that this isn't established.
 
-## Between seasons
+## Between seasons: draft
 
 | Phases | Advice | Notes |
 |---|---|---|
