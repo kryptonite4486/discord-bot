@@ -271,14 +271,16 @@ class CardTests(unittest.TestCase):
 
 class SetupTests(unittest.TestCase):
     def test_season_options(self) -> None:
-        def apply(season, start, stored=(None, None)):
-            new = dict(zip(("season", "season_start"), stored, strict=True))
+        def apply(season, start, stored=(None, None), state=None):
+            new = dict(zip(("season", "season_start"), stored, strict=True), state=state)
             return _apply_season(new, season, start), new["season"], new["season_start"]
 
         self.assertEqual(apply("everfrost", "2026-12-28"), (None, "everfrost", "2026-12-28"))
         self.assertEqual(apply(None, "2026-12-29", ("everfrost", None))[2], "2026-12-29")
         self.assertEqual(apply("none", None, ("everfrost", "2026-12-28")), (None, None, None))
         self.assertEqual(apply(None, None), (None, None, None))
+        # With a state, the start can be estimated.
+        self.assertEqual(apply("everfrost", None, state="800"), (None, "everfrost", None))
         for season, start in (("everfrost", None), (None, "2026-12-28"), ("everfrost", "soon"), ("none", "2026-12-28")):
             self.assertIsNotNone(apply(season, start)[0], (season, start))
 

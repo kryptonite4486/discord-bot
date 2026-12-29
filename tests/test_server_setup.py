@@ -26,7 +26,7 @@ from bot.utils.report_channel import ReportChannelUnavailable, send_to_report_ch
 TRIVIA, DATA = "500", "600"
 UNSET = {
     "trivia_channel_id": None, "report_channel_id": None, "default_week": None,
-    "season": None, "season_start": None,
+    "season": None, "season_start": None, "state": None,
 }
 
 

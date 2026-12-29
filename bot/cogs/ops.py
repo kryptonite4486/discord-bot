@@ -1,6 +1,6 @@
 """Operator-only commands: reload, sync, backup, health, queue, purges, usage,
 capacity, abuse, export, and gifting plans (grant, revoke, extend, show, list, gift
-codes, and resetting a server's free trial).
+codes, and resetting a server's free trial), and the reference of state dates.
 
 These act on the whole bot, not one server, so they are limited to the
 users in BOT_OWNER_IDS. The /ops slash group is registered only in
@@ -16,13 +16,14 @@ import io
 import logging
 import re
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 from bot.db.database import USAGE_KINDS
+from bot.roadmap import states
 from bot.utils.abuse import FREE_LINK_DAYS, PersonServers, UserWindow
 from bot.utils.backup import create_backup, last_backup_time
 from bot.utils.capacity import (
@@ -994,6 +995,60 @@ class Ops(commands.Cog):
         await interaction.response.send_message(
             format_entitlement_list(rows, names, expiring_within), ephemeral=True
         )
+
+    # --- State dates (bot/roadmap/states.py) ----------------------------------
+
+    @ops.command(name="states", description="When states opened and seasons started: known dates against estimates")
+    @app_commands.describe(state="Only this state, with estimates for what isn't known")
+    async def states_list(
+        self,
+        interaction: discord.Interaction,
+        state: app_commands.Range[int, 1, states.MAX_STATE] | None = None,
+    ) -> None:
+        reference = states.Reference(await self.bot.db.state_dates())
+        if state is not None:
+            text = states.state_text(reference, state, game_today())
+        else:
+            text = states.table(reference, game_today())
+        if len(text) > 1900:
+            await interaction.response.send_message(
+                "The full reference:", ephemeral=True,
+                file=discord.File(io.BytesIO(text.encode()), filename="state-dates.txt"),
+            )
+            return
+        await interaction.response.send_message(text, ephemeral=True)
+
+    @ops.command(name="state-date", description="Record the day a state opened, or a season started or ended there")
+    @app_commands.describe(
+        state="The state's number",
+        what="What happened that day",
+        day="YYYY-MM-DD; leave out to remove the date you entered before",
+    )
+    @app_commands.choices(what=[
+        app_commands.Choice(name=name, value=kind) for kind, name in states.kinds().items()
+    ])
+    async def state_date(
+        self,
+        interaction: discord.Interaction,
+        state: app_commands.Range[int, 1, states.MAX_STATE],
+        what: app_commands.Choice[str],
+        day: str | None = None,
+    ) -> None:
+        if day is not None:
+            try:
+                day = date.fromisoformat(day.strip()).isoformat()
+            except ValueError:
+                await interaction.response.send_message(
+                    "`day` must be a date like `2027-01-04`.", ephemeral=True
+                )
+                return
+        changed = await self.bot.db.set_state_date(state, what.value, states.OPERATOR, day)
+        if day is None:
+            text = "Removed your date." if changed else "You hadn't entered that date."
+        else:
+            known = states.Reference(await self.bot.db.state_dates()).known[(what.value, state)]
+            text = f"Saved: state {state}, {what.name.lower()} {day}. That's {states.compared(known)}."
+        await interaction.response.send_message(text, ephemeral=True)
 
     # --- Gift codes -----------------------------------------------------------
     # Covered by interaction_check above like every /ops command: discord.py

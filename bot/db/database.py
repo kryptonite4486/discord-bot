@@ -278,7 +278,8 @@ CREATE TABLE IF NOT EXISTS NameBackfill (
 -- 'last', the week /add, /ingest and /report week use when none is given;
 -- NULL = the bot's default (DEFAULT_WEEK_START, else the current week).
 -- Season (a playbook in bot/roadmap/playbooks) and SeasonStart (YYYY-MM-DD)
--- are for /report roadmap; NULL = no season advice.
+-- are for /report roadmap. State is the server's game state number: without
+-- a SeasonStart, the date is estimated from it (bot/roadmap/states.py).
 -- Older databases get the columns after UpdatedAt from _migrate_guild_settings_columns.
 CREATE TABLE IF NOT EXISTS GuildSettings (
     GuildId         TEXT PRIMARY KEY,
@@ -287,7 +288,22 @@ CREATE TABLE IF NOT EXISTS GuildSettings (
     ReportChannelId TEXT,
     DefaultWeek     TEXT,
     Season          TEXT,
-    SeasonStart     TEXT
+    SeasonStart     TEXT,
+    State           TEXT
+);
+
+-- The master reference of game dates, shared by all servers: the day a state
+-- opened (Kind 'opened') or a season started there (Kind = playbook key).
+-- One row per server that gave a date with /setup; GuildId '' = the operator,
+-- whose date wins. Kept when a server moves on to its next season; deleted
+-- with the server's settings.
+CREATE TABLE IF NOT EXISTS StateDate (
+    State     INTEGER NOT NULL,
+    Kind      TEXT    NOT NULL,
+    GuildId   TEXT    NOT NULL,
+    Day       TEXT    NOT NULL,
+    UpdatedAt TEXT    NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (State, Kind, GuildId)
 );
 
 -- Detailed player stats (/detailed, operator only): one row per week for each
@@ -351,7 +367,7 @@ SUGGESTION_STATUSES = ("open", "accepted", "rejected", "stale")
 SUGGESTION_CONFIDENCE = ("normal", "high")
 
 # GuildSettings columns added after the table first shipped (TEXT, NULL = unset).
-GUILD_SETTINGS_ADDED_COLUMNS = ("ReportChannelId", "DefaultWeek", "Season", "SeasonStart")
+GUILD_SETTINGS_ADDED_COLUMNS = ("ReportChannelId", "DefaultWeek", "Season", "SeasonStart", "State")
 DEFAULT_WEEK_CHOICES = ("current", "last")
 
 
@@ -2330,6 +2346,7 @@ class Database:
                 "AllianceCapture",
                 "PlayerDetail",
                 "DetailedAlias",
+                "StateDate",
             ):
                 await self.conn.execute(
                     f"DELETE FROM {table} WHERE GuildId = ?", (guild_id,)
@@ -2925,10 +2942,11 @@ class Database:
 
     async def guild_settings(self, guild_id: str) -> dict[str, Any]:
         """This server's /setup options, None where unset:
-        {"trivia_channel_id", "report_channel_id", "default_week", "season", "season_start"}."""
+        {"trivia_channel_id", "report_channel_id", "default_week", "season", "season_start",
+        "state"}."""
         async with self.conn.execute(
             """
-            SELECT TriviaChannelId, ReportChannelId, DefaultWeek, Season, SeasonStart
+            SELECT TriviaChannelId, ReportChannelId, DefaultWeek, Season, SeasonStart, State
             FROM GuildSettings WHERE GuildId = ?
             """,
             (guild_id,),
@@ -2940,6 +2958,7 @@ class Database:
             "default_week": (row["DefaultWeek"] or None) if row else None,
             "season": (row["Season"] or None) if row else None,
             "season_start": (row["SeasonStart"] or None) if row else None,
+            "state": (row["State"] or None) if row else None,
         }
 
     async def report_channel_id(self, guild_id: str) -> str | None:
@@ -2989,6 +3008,37 @@ class Database:
     async def set_season_start(self, guild_id: str, day: str | None) -> None:
         """YYYY-MM-DD, or None."""
         await self._set_guild_setting(guild_id, "SeasonStart", day)
+
+    async def set_state(self, guild_id: str, state: str | None) -> None:
+        """The server's game state number, or None."""
+        await self._set_guild_setting(guild_id, "State", state)
+
+    async def state_dates(self) -> list[dict[str, Any]]:
+        """Every StateDate row, for bot.roadmap.states.Reference."""
+        async with self.conn.execute(
+            "SELECT State, Kind, GuildId, Day FROM StateDate ORDER BY Kind, State, GuildId"
+        ) as cursor:
+            return [dict(row) for row in await cursor.fetchall()]
+
+    async def set_state_date(self, state: int, kind: str, guild_id: str, day: str | None) -> bool:
+        """Save (or with ``day=None`` remove) one date. False if there was none to remove."""
+        async with self._write_lock:
+            if day is None:
+                cursor = await self.conn.execute(
+                    "DELETE FROM StateDate WHERE State = ? AND Kind = ? AND GuildId = ?",
+                    (state, kind, guild_id),
+                )
+            else:
+                cursor = await self.conn.execute(
+                    """
+                    INSERT INTO StateDate (State, Kind, GuildId, Day) VALUES (?, ?, ?, ?)
+                    ON CONFLICT(State, Kind, GuildId) DO UPDATE SET
+                        Day = excluded.Day, UpdatedAt = datetime('now')
+                    """,
+                    (state, kind, guild_id, day),
+                )
+            await self.conn.commit()
+        return cursor.rowcount > 0
 
     # --- Trivia --------------------------------------------------------------
 

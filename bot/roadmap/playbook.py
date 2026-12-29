@@ -41,14 +41,22 @@ class Season:
     phase: str | None  # None: too far before it, or after it
     week: int  # 1-based; 0 before the start
     starts: date
+    # set (by the server), reported (by others in the state) or estimated
+    # (bot/roadmap/states.py), then within ``margin`` days.
+    origin: str = "set"
+    margin: int | None = None
 
     def describe(self) -> str:
+        around = "around " if self.origin == "estimated" else ""
         if self.phase is None:
             return f"{self.name}: " + (
-                f"starts {self.starts.isoformat()}" if self.week == 0 else "over"
+                f"starts {around}{self.starts.isoformat()}" if self.week == 0
+                else "probably over" if around else "over"
             )
         if self.week == 0:
-            return f"{self.name}: pre-season, starts {self.starts.isoformat()}"
+            return f"{self.name}: pre-season, starts {around}{self.starts.isoformat()}"
+        if around:
+            return f"{self.name}: about week {self.week}, {self.phase} phase"
         return f"{self.name}: week {self.week}, {self.phase} phase"
 
 
