@@ -151,6 +151,7 @@ docker compose up --build -d
 | `/setup clear_trivia_channel:True` | Remove the trivia channel |
 | `/setup report_channel:<#channel>` | Where the bot posts notices for this server, such as a gifted plan |
 | `/setup clear_report_channel:True` | Remove the report channel; the bot then never posts on its own |
+| `/setup report_visibility:<Private\|Public>` | Who sees `/report` replies: only the person who ran it (default), or everyone in the channel |
 | `/setup state:<number>` | Your game state, so the bot can estimate when its season starts (`0` removes it) |
 | `/setup season:<season> season_start:<YYYY-MM-DD>` | The real start date, if you know it. `season:Clear` goes back to the estimate |
 | `/setup default_week:<Current week\|Last week\|Bot default>` | The week `/add`, `/ingest` and `/report week` use when you don't give one |
@@ -165,7 +166,7 @@ With no trivia channel, trivia runs anywhere and nothing is restricted. Commands
 
 **Default week.** Weeks start on Sunday in game (Apocalypse) time, a fixed UTC-2 with no daylight saving: the new week begins at the game's reset, 02:00 UTC, which is Saturday 9 PM EST or 10 PM EDT (`bot/utils/gametime.py`). The time the command runs decides the week, so stats captured before the reset but uploaded after it need `week:last`. With no `week` given, `/add` and `/ingest` save into, and `/report week` shows, the server's default week: the current week, or last week for alliances that post stats after the weekly reset. Unset, it's the current week (for `/add` and `/ingest`, the operator's `DEFAULT_WEEK_START` comes first if set). Leaderboards (`/report versus`, `/report tech`, `/report leaderboard`) still default to the latest week that has data.
 
-Settings are stored in `GuildSettings (GuildId, TriviaChannelId, ReportChannelId, DefaultWeek, UpdatedAt)`; `DefaultWeek` is `current`, `last` or NULL.
+Settings are stored in `GuildSettings (GuildId, TriviaChannelId, ReportChannelId, DefaultWeek, ReportVisibility, UpdatedAt)`; `DefaultWeek` is `current`, `last` or NULL, and `ReportVisibility` is `public` or NULL (private).
 
 ### Operator (`/ops`)
 These act on the whole bot, so only users in `BOT_OWNER_IDS` can run them, and the `/ops` group appears only in the private `CONTROL_GUILD_ID` server. If either variable is unset, `/ops` is disabled.
@@ -290,6 +291,8 @@ Reports use the latest captured week unless you name one. "State" means all capt
 | `/report growth <metric> [weeks]` | Growth rates |
 | `/report leaderboard <metric>` | Ranked list + chart |
 | `/report roadmap <player> [faction] [spend]` | One player's growth plan (Command; uses `/detailed` data) |
+
+**Private by default.** Only the person who runs a report sees it, so many members can use `/report` without filling the channel. **Share in this channel**, under the report, posts all of it (text, chart and CSV) once, with who shared it; the button goes away after 12 minutes. Discord removes private replies after a while, so share or re-run a report to keep it. `/setup report_visibility:Public` posts every report for everyone instead, except `/report roadmap`, which is always private first. This only cuts noise: anyone who can use `/report` can still look up the same data.
 
 **Roadmaps.** `/report roadmap` compares a player's permanent power (Structure, Tech, Hero and Mod Vehicle; never troops) with the 20 closest captured players, finds the biggest gap, checks arena power against alliance members with similar hero power, and gives advice and three targets. All figures and advice come from code (`bot/roadmap/rules.py`) and reviewed playbooks (`bot/roadmap/playbooks/*.json`); see `docs/season-roadmap-plan.md`.
 

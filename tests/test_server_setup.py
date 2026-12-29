@@ -26,7 +26,7 @@ from bot.utils.report_channel import ReportChannelUnavailable, send_to_report_ch
 TRIVIA, DATA = "500", "600"
 UNSET = {
     "trivia_channel_id": None, "report_channel_id": None, "default_week": None,
-    "season": None, "season_start": None, "state": None,
+    "season": None, "season_start": None, "state": None, "report_visibility": None,
 }
 
 
@@ -280,6 +280,15 @@ class SetupCommandTests(_DbCase):
         self.assertIn("Report channel: not set", text)
         self.assertIn("Default week: not set", text)
         self.assertEqual(await self.db.guild_settings("1"), {**UNSET, "trivia_channel_id": "500"})
+
+    async def test_report_visibility(self) -> None:
+        self.assertIn("Report visibility: private", await self._run())
+        self.assertIn("Report visibility: public", await self._run(report_visibility=_week("public")))
+        self.assertEqual(await self.db.guild_settings("1"), {**UNSET, "report_visibility": "public"})
+        self.assertIn("Report visibility: private", await self._run(report_visibility=_week("private")))
+        self.assertEqual(await self.db.guild_settings("1"), UNSET)
+        with self.assertRaises(ValueError):
+            await self.db.set_report_visibility("1", "secret")
 
     async def test_bot_default_week_is_shown(self) -> None:
         self.cog.bot.settings = SimpleNamespace(default_week_start="last")

@@ -179,6 +179,55 @@ class RoadmapView(discord.ui.View):
         )
 
 
+class ShareReportView(discord.ui.View):
+    """Under a private report: post the whole report in the channel, once."""
+
+    def __init__(self, chunks: list[str], files: list[tuple[str, bytes]]) -> None:
+        # The button is removed on timeout, through the command's token. That
+        # lasts 15 minutes, of which picking channels can take 2.
+        super().__init__(timeout=720)
+        self.chunks = chunks
+        self.files = files
+        self.message: discord.Message | None = None
+
+    @discord.ui.button(label="Share in this channel", style=discord.ButtonStyle.primary)
+    async def share(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if button.disabled:  # a second click before the first one's update arrived
+            await interaction.response.defer()
+            return
+        button.disabled = True
+        button.label = "Shared"
+        await interaction.response.edit_message(view=self)
+        # A shared post doesn't show who ran the command, so say it.
+        chunks = list(self.chunks)
+        credit = f"Shared by {interaction.user.mention}"
+        if len(credit) + 1 + len(chunks[0]) <= 2000:
+            chunks[0] = f"{credit}\n{chunks[0]}"
+        else:
+            chunks.insert(0, credit)
+        try:
+            for chunk in chunks:
+                await interaction.followup.send(
+                    content=chunk, allowed_mentions=discord.AllowedMentions.none()
+                )
+            for filename, data in self.files:
+                await interaction.followup.send(file=discord.File(io.BytesIO(data), filename=filename))
+        except discord.HTTPException:
+            log.exception("Couldn't share a report")
+            await interaction.followup.send(
+                "I couldn't post the whole report in this channel.", ephemeral=True
+            )
+        self.stop()
+
+    async def on_timeout(self) -> None:
+        if self.message is None:
+            return
+        try:
+            await self.message.edit(view=None)
+        except discord.HTTPException:
+            pass  # dismissed, or the token ran out
+
+
 class Reports(commands.Cog):
     """On-demand analytical reports."""
 
@@ -270,7 +319,7 @@ class Reports(commands.Cog):
         options = await self._data_channel_options(interaction, guild_id)
         if not options:
             await interaction.followup.send(
-                "No channels in this server have ingested metrics yet."
+                "No channels in this server have ingested metrics yet.", ephemeral=True
             )
             return None
 
@@ -314,7 +363,7 @@ class Reports(commands.Cog):
             body += "\nChannels with data:\n" + "\n".join(lines)
         else:
             body += "\n_No channels in this server have ingested data yet._"
-        await interaction.followup.send(body)
+        await interaction.followup.send(body, ephemeral=True)
 
     async def _resolve_scope_or_prompt(
         self,
@@ -371,7 +420,7 @@ class Reports(commands.Cog):
                     channel3=channel3,
                 )
             except ValueError as exc:
-                await interaction.followup.send(str(exc))
+                await interaction.followup.send(str(exc), ephemeral=True)
                 return None
 
         # Select Channels
@@ -385,7 +434,7 @@ class Reports(commands.Cog):
                     channel3=channel3,
                 )
             except ValueError as exc:
-                await interaction.followup.send(str(exc))
+                await interaction.followup.send(str(exc), ephemeral=True)
                 return None
 
         selected = await self._prompt_pick_data_channels(interaction, guild_id)
@@ -398,7 +447,7 @@ class Reports(commands.Cog):
                 selected_ids=selected,
             )
         except ValueError as exc:
-            await interaction.followup.send(str(exc))
+            await interaction.followup.send(str(exc), ephemeral=True)
             return None
     async def _history_window(self, guild_id: str) -> tuple[str | None, TierStatus | None]:
         """(min_week, status) from the server's plan; (None, None) = show all."""
@@ -444,11 +493,23 @@ class Reports(commands.Cog):
         merged.update(channel_name_map(interaction.guild, ids))
         return merged
 
+    async def _defer(self, interaction: discord.Interaction) -> bool:
+        """Start a report's reply; returns whether it's private (/setup report_visibility).
+
+        Discord fixes this at the defer for the first message only: each later
+        followup needs its own ``ephemeral``.
+        """
+        settings = await self.bot.db.guild_settings(guild_id_from_interaction(interaction))
+        private = settings["report_visibility"] != "public"
+        await interaction.response.defer(ephemeral=private)
+        return private
+
     async def _send_text(
         self,
         interaction: discord.Interaction,
         text: str,
         *,
+        private: bool,
         file: discord.File | None = None,
         files: list[discord.File] | None = None,
         headline: str = "",
@@ -462,15 +523,25 @@ class Reports(commands.Cog):
             chunks[0] = f"{headline}\n{chunks[0]}"
         elif headline:
             chunks.insert(0, headline[:2000])
-        for chunk in chunks:
-            payload = chunk if len(chunk) <= 2000 else chunk[:1990] + "\n```"
-            await interaction.followup.send(
-                content=payload, allowed_mentions=discord.AllowedMentions.none()
-            )
-        for extra in files or []:
-            await interaction.followup.send(file=extra)
-        if file is not None:
-            await interaction.followup.send(file=file)
+        chunks = [c if len(c) <= 2000 else c[:1990] + "\n```" for c in chunks]
+        attachments = [*(files or []), *([file] if file is not None else [])]
+        messages: list[dict] = [
+            {"content": c, "allowed_mentions": discord.AllowedMentions.none()} for c in chunks
+        ]
+        messages += [{"file": f} for f in attachments]
+        view = None
+        if private and chunks:
+            # Sending closes the files, so copy them for the Share button first.
+            copies = []
+            for f in attachments:
+                copies.append((f.filename, f.fp.read()))
+                f.reset()
+            view = ShareReportView(chunks, copies)
+            messages[-1]["view"] = view
+        for message in messages:
+            sent = await interaction.followup.send(**message, ephemeral=private)
+        if view is not None:
+            view.message = sent
 
     @report.command(name="week", description="Weekly summary for all metrics")
     @app_commands.describe(
@@ -490,7 +561,7 @@ class Reports(commands.Cog):
         channel2: discord.TextChannel | None = None,
         channel3: discord.TextChannel | None = None,
     ) -> None:
-        await interaction.response.defer()
+        private = await self._defer(interaction)
         rs = await self._resolve_scope_or_prompt(
             interaction, scope, channel=channel, channel2=channel2, channel3=channel3
         )
@@ -516,7 +587,7 @@ class Reports(commands.Cog):
         )
         text += await self._hidden_note(rs, window, week_start=week_start)
         headline = formatters.week_summary_headline(week_start, rows)
-        await self._send_text(interaction, text, headline=headline)
+        await self._send_text(interaction, text, private=private, headline=headline)
 
     @report.command(name="player", description="Trend report for one player")
     @app_commands.describe(
@@ -539,7 +610,7 @@ class Reports(commands.Cog):
         channel2: discord.TextChannel | None = None,
         channel3: discord.TextChannel | None = None,
     ) -> None:
-        await interaction.response.defer()
+        private = await self._defer(interaction)
         rs = await self._resolve_scope_or_prompt(
             interaction, scope, channel=channel, channel2=channel2, channel3=channel3
         )
@@ -570,7 +641,7 @@ class Reports(commands.Cog):
         )
         file = discord.File(png, filename=f"{name}_trend.png") if png else None
         headline = "" if rs.show_channel else formatters.player_headline(name, rows)
-        await self._send_text(interaction, text, file=file, headline=headline)
+        await self._send_text(interaction, text, private=private, file=file, headline=headline)
 
     @report.command(name="versus", description="Versus Points leaderboard for a week")
     @app_commands.describe(
@@ -649,7 +720,7 @@ class Reports(commands.Cog):
         channel2: discord.TextChannel | None = None,
         channel3: discord.TextChannel | None = None,
     ) -> None:
-        await interaction.response.defer()
+        private = await self._defer(interaction)
         rs = await self._resolve_scope_or_prompt(
             interaction, scope, channel=channel, channel2=channel2, channel3=channel3
         )
@@ -682,7 +753,7 @@ class Reports(commands.Cog):
         )
         file = discord.File(png, filename=f"{metric_type}_trend.png") if png else None
         headline = formatters.trend_headline(metric_type, rows)
-        await self._send_text(interaction, text, file=file, headline=headline)
+        await self._send_text(interaction, text, private=private, file=file, headline=headline)
 
     @report.command(name="growth", description="Growth rates for a metric")
     @app_commands.describe(
@@ -705,7 +776,7 @@ class Reports(commands.Cog):
         channel2: discord.TextChannel | None = None,
         channel3: discord.TextChannel | None = None,
     ) -> None:
-        await interaction.response.defer()
+        private = await self._defer(interaction)
         rs = await self._resolve_scope_or_prompt(
             interaction, scope, channel=channel, channel2=channel2, channel3=channel3
         )
@@ -767,6 +838,7 @@ class Reports(commands.Cog):
             await self._send_text(
                 interaction,
                 text,
+                private=private,
                 file=chart,
                 files=attachments,
                 headline=formatters.growth_headline(metric_type, weeks, rows),
@@ -776,11 +848,12 @@ class Reports(commands.Cog):
             await interaction.followup.send(
                 "Growth report helpers are out of date. Run "
                 "`/admin reload reports` (or restart the bot) and try again.\n"
-                f"Details: `{exc}`"
+                f"Details: `{exc}`",
+                ephemeral=True,
             )
         except Exception as exc:
             log.exception("Growth report failed")
-            await interaction.followup.send(f"Growth report failed: `{exc}`")
+            await interaction.followup.send(f"Growth report failed: `{exc}`", ephemeral=True)
 
     @report.command(name="leaderboard", description="Leaderboard for any metric")
     @app_commands.describe(
@@ -827,8 +900,7 @@ class Reports(commands.Cog):
         channel2: discord.TextChannel | None = None,
         channel3: discord.TextChannel | None = None,
     ) -> None:
-        if not interaction.response.is_done():
-            await interaction.response.defer()
+        private = await self._defer(interaction)
         rs = await self._resolve_scope_or_prompt(
             interaction, scope, channel=channel, channel2=channel2, channel3=channel3
         )
@@ -877,7 +949,7 @@ class Reports(commands.Cog):
             discord.File(png, filename=f"{metric_type}_leaderboard.png") if png else None
         )
         headline = formatters.leaderboard_headline(metric_type, str(resolved_week), rows)
-        await self._send_text(interaction, text, file=file, headline=headline)
+        await self._send_text(interaction, text, private=private, file=file, headline=headline)
 
     # ---- roadmap
 

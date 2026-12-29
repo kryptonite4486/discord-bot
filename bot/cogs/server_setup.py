@@ -5,6 +5,8 @@
   there (see bot/utils/channel_rules.py).
 - Report channel: where the bot posts to the server on its own, such as gift
   notices (see bot/utils/report_channel.py).
+- Report visibility: whether /report replies are private to the person who ran
+  them (the default, with a button to share) or posted for everyone.
 - Default week: the week /add, /ingest and /report week use when none is
   given, either the current week or last week.
 - State, season and the season's start date: which season advice /report
@@ -42,6 +44,10 @@ DEFAULT_WEEK_CHOICES = [
     app_commands.Choice(name="Current week", value="current"),
     app_commands.Choice(name="Last week", value="last"),
     app_commands.Choice(name="Bot default", value="default"),
+]
+REPORT_VISIBILITY_CHOICES = [
+    app_commands.Choice(name="Private, with a Share button (default)", value="private"),
+    app_commands.Choice(name="Public", value="public"),
 ]
 SEASON_CHOICES = [
     *(app_commands.Choice(name=name, value=key) for key, name in playbook.seasons().items()),
@@ -81,6 +87,16 @@ def describe_settings(
             "Set one with `/setup report_channel:#channel` to get notices "
             "such as gifted plans."
         )
+    if settings.get("report_visibility") == "public":
+        visibility = (
+            "• Report visibility: public. `/report` replies are posted for everyone in the "
+            "channel. `/report roadmap` is always private until shared."
+        )
+    else:
+        visibility = (
+            "• Report visibility: private. Only the person who runs a `/report` sees it, until "
+            "they press **Share in this channel**."
+        )
     default_week = settings.get("default_week")
     if default_week:
         week = f"• Default week: {_WEEK_LABELS[default_week]}"
@@ -118,7 +134,7 @@ def describe_settings(
             "• Season: not set, so `/report roadmap` gives no season advice. Set `state` to your "
             "state's number and the bot estimates it."
         )
-    return f"**Server setup**\n{trivia}\n{report}\n{week}\n{season_line}\n\n{HIDE_COMMANDS_TIP}"
+    return f"**Server setup**\n{trivia}\n{report}\n{visibility}\n{week}\n{season_line}\n\n{HIDE_COMMANDS_TIP}"
 
 
 def _apply_season(new: dict, season: str | None, start: str | None) -> str | None:
@@ -153,19 +169,24 @@ class ServerSetup(commands.Cog):
 
     @app_commands.command(
         name="setup",
-        description="Server options: trivia and report channels, default week, state, season (Manage Server)",
+        description="Server options: channels, report visibility, default week, state, season (Manage Server)",
     )
     @app_commands.describe(
         trivia_channel="The only channel trivia runs in; data can't be added there",
         clear_trivia_channel="Remove the trivia channel, so trivia can run anywhere",
         report_channel="Where the bot posts notices for this server, such as gifted plans",
         clear_report_channel="Remove the report channel, so the bot never posts on its own",
+        report_visibility="Who sees /report replies: only the person who ran it, or everyone",
         default_week="Week used by /add, /ingest and /report week when none is given",
         state="Your game state's number, to estimate its season dates; 0 removes it",
         season="Your state's current or next season, if the estimate is wrong",
         season_start="The day that season starts in your state, YYYY-MM-DD, if you know it",
     )
-    @app_commands.choices(default_week=DEFAULT_WEEK_CHOICES, season=SEASON_CHOICES)
+    @app_commands.choices(
+        report_visibility=REPORT_VISIBILITY_CHOICES,
+        default_week=DEFAULT_WEEK_CHOICES,
+        season=SEASON_CHOICES,
+    )
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.checks.has_permissions(manage_guild=True)
     async def setup_command(
@@ -179,6 +200,7 @@ class ServerSetup(commands.Cog):
         state: app_commands.Range[int, 0, states.MAX_STATE] | None = None,
         season: app_commands.Choice[str] | None = None,
         season_start: str | None = None,
+        report_visibility: app_commands.Choice[str] | None = None,
     ) -> None:
         guild_id = guild_id_from_interaction(interaction)
         for name, chosen, clear in (
@@ -213,6 +235,8 @@ class ServerSetup(commands.Cog):
             new["report_channel_id"] = str(report_channel.id)
         elif clear_report_channel:
             new["report_channel_id"] = None
+        if report_visibility is not None:
+            new["report_visibility"] = "public" if report_visibility.value == "public" else None
         if default_week is not None:
             new["default_week"] = None if default_week.value == "default" else default_week.value
 
@@ -225,6 +249,7 @@ class ServerSetup(commands.Cog):
         setters = {
             "trivia_channel_id": db.set_trivia_channel,
             "report_channel_id": db.set_report_channel,
+            "report_visibility": db.set_report_visibility,
             "default_week": db.set_default_week,
             "season": db.set_season,
             "season_start": db.set_season_start,

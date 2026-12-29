@@ -30,6 +30,8 @@ Setup (Manage Server)
   /setup                 Show settings; trivia_channel: sets the trivia channel
                          (trivia only there; /add and /ingest refused there)
                          report_channel: where the bot posts notices
+                         report_visibility: /report replies private (default)
+                         or public
                          default_week: current or last week when none given
                          state: your state's number, to estimate season dates
                          season + season_start: the real date, if you know it
@@ -46,7 +48,7 @@ Add / Ingest
                     (20; 50 with zips); finish with `@LastZ Assistant done`
   /ingest text      Ingest pasted CSV/text rows
 
-Reports
+Reports (only you see them until you press Share, unless /setup says public)
   /report week      Weekly summary — all players
   /report player    Player history + chart
   /report versus    Versus Points leaderboard
