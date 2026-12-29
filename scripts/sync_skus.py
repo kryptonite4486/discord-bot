@@ -135,7 +135,7 @@ def entitlements(client: httpx.Client, app_id: str, manifest: dict, args) -> int
             params["guild_id"] = args.guild
         rows = request(client, "GET", f"/applications/{app_id}/entitlements", params=params).json()
         for e in rows:
-            kind = "test" if e.get("type") == 4 else f"type {e.get('type')}"
+            kind = "test" if e.get("user_id") == app_id else f"type {e.get('type')}"
             print(f"{e['id']}  guild {e.get('guild_id')}  {names.get(e['sku_id'], e['sku_id'])}  "
                   f"{kind}  ends {e.get('ends_at') or '-'}")
         if not rows:

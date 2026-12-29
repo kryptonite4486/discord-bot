@@ -184,6 +184,7 @@ class ReconcileTests(_Case):
         live = SimpleNamespace(
             id=5, sku_id=MID_SKU, guild_id=GUILD, starts_at=NOW, ends_at=None, deleted=False,
             type=discord.EntitlementType.application_subscription,
+            user_id=9, application_id=APP,
         )
 
         async def listing(**kwargs):
@@ -203,9 +204,14 @@ class EventTests(_Case):
 
     def _discord_ent(self, **kw):
         base = dict(id=9, sku_id=FULL_SKU, guild_id=GUILD, starts_at=NOW, ends_at=None,
-                    deleted=False, type=discord.EntitlementType.application_subscription)
+                    deleted=False, type=discord.EntitlementType.application_subscription,
+                    user_id=9, application_id=APP)
         base.update(kw)
         return SimpleNamespace(**base)
+
+    def test_app_as_buyer_means_test_entitlement(self) -> None:
+        self.assertFalse(DiscordEntitlement.from_discord(self._discord_ent()).test)
+        self.assertTrue(DiscordEntitlement.from_discord(self._discord_ent(user_id=APP)).test)
 
     async def test_create_posts_thanks_once(self) -> None:
         cog = self._cog()

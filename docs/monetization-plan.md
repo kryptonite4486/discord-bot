@@ -7,7 +7,7 @@ Status: started 2026-10-05. Phase 0 is done and Phase 1 is built (with `TIERS_EN
 In order:
 
 1. [x] Give the testing bot its own SKUs, and let `skus.json` and `scripts/sync_skus.py` handle both apps (2026-12-29).
-2. [ ] Test entitlements on the testing bot (§4, "Testing purchases", step 1).
+2. [ ] Finish test entitlements on the testing bot (§4, "Testing purchases", step 1).
 3. [ ] Live 100%-off purchases on the testing bot: buy, upgrade, cancel (step 2). Seeing the cancellation end and the 7-day grace takes over a month; it doesn't hold up launch.
 4. [ ] Check production, publish the SKUs and set `BILLING_ENABLED=true` (step 3).
 5. [ ] Switch `TIERS_ENFORCED` on, only when the operator says so (§7, Phase 1).
@@ -136,9 +136,9 @@ Notes:
 Purchases are tried on the testing bot (`docs/testing-bot.md`) first, so nothing is bought or cancelled against production's SKUs while the flow is unproven. It sells the same two plans under its own SKU IDs, listed under `apps` in `bot/utils/skus.json`.
 
 **1. Test entitlements on the testing bot** (no money involved; `scripts/sync_skus.py --env-file .env.testing entitlements ...`)
-- [ ] `grant --tier mid`: within seconds `/premium` shows "Alliance — subscribed", the audit has `discord_add`, and the report channel gets the thank-you.
-- [ ] Grant Command over it: Command wins. Remove both: back to Free, audit `discord_revoke`.
-- [ ] Missed events: grant while the bot is stopped, start it, and the reconcile picks it up; remove while stopped, start it, and the plan is revoked.
+- [x] *Passed 2026-12-29.* `grant --tier mid`: within seconds `/premium` shows "Alliance — subscribed", the audit has `discord_add`, and the report channel gets the thank-you.
+- [x] *Passed 2026-12-29.* Remove it and grant Command: audit `discord_revoke`, then `discord_add`. Discord refuses a second plan from the same group while one is active (error 40074), so an upgrade can only be tried with a purchase (step 2).
+- [x] *Passed 2026-12-29.* Missed events: grant while the bot is stopped, start it, and the reconcile picks it up; remove while stopped, start it, and the plan is revoked.
 - [ ] With a gift on the server: removing the subscription falls back to the gift.
 
 **2. Live purchases on the testing bot** (team members check out at 100% off)

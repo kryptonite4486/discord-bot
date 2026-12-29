@@ -62,7 +62,9 @@ class DiscordEntitlement:
             starts_at=ent.starts_at,
             ends_at=ent.ends_at,
             deleted=bool(ent.deleted),
-            test=getattr(ent.type, "name", "") == "test_mode_purchase",
+            # Discord gives test entitlements the same type as real ones, but
+            # names the app itself as the buyer.
+            test=ent.user_id is not None and ent.user_id == ent.application_id,
         )
 
 
