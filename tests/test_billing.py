@@ -22,14 +22,15 @@ from bot.cogs.billing import BillingEvents, thanks_message  # noqa: E402
 from bot.cogs.premium import Premium, TrialView, format_premium, plans_to_offer  # noqa: E402
 from bot.db import Database  # noqa: E402
 from bot.utils.billing import PAID_GRACE_DAYS, Billing, DiscordEntitlement, row_values  # noqa: E402
-from bot.utils.skus import sku_id_for  # noqa: E402
+from bot.utils.skus import SUBSCRIBE_UNAVAILABLE, sku_id_for  # noqa: E402
 from bot.utils.tiers import FREE, FULL, MID, Tiers, TierStatus, ensure_feature  # noqa: E402
 
 TS = "%Y-%m-%d %H:%M:%S"
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
 GUILD = 111
-MID_SKU = int(sku_id_for("mid"))
-FULL_SKU = int(sku_id_for("full"))
+APP = 1587522132349554690  # the testing bot
+MID_SKU = int(sku_id_for("mid", APP))
+FULL_SKU = int(sku_id_for("full", APP))
 
 
 def ent(id=1, sku=FULL_SKU, guild=GUILD, starts=-30, ends=None, deleted=False, test=False):
@@ -183,6 +184,7 @@ class ReconcileTests(_Case):
         live = SimpleNamespace(
             id=5, sku_id=MID_SKU, guild_id=GUILD, starts_at=NOW, ends_at=None, deleted=False,
             type=discord.EntitlementType.application_subscription,
+            user_id=9, application_id=APP,
         )
 
         async def listing(**kwargs):
@@ -202,9 +204,14 @@ class EventTests(_Case):
 
     def _discord_ent(self, **kw):
         base = dict(id=9, sku_id=FULL_SKU, guild_id=GUILD, starts_at=NOW, ends_at=None,
-                    deleted=False, type=discord.EntitlementType.application_subscription)
+                    deleted=False, type=discord.EntitlementType.application_subscription,
+                    user_id=9, application_id=APP)
         base.update(kw)
         return SimpleNamespace(**base)
+
+    def test_app_as_buyer_means_test_entitlement(self) -> None:
+        self.assertFalse(DiscordEntitlement.from_discord(self._discord_ent()).test)
+        self.assertTrue(DiscordEntitlement.from_discord(self._discord_ent(user_id=APP)).test)
 
     async def test_create_posts_thanks_once(self) -> None:
         cog = self._cog()
@@ -259,7 +266,7 @@ def _sku_ids(view) -> list[int]:
 class ButtonTests(_Case):
     def _premium(self, billing: bool):
         bot = SimpleNamespace(
-            db=self.db, tiers=self.tiers, get_cog=lambda name: None,
+            db=self.db, tiers=self.tiers, get_cog=lambda name: None, application_id=APP,
             settings=SimpleNamespace(support_url=None, bot_owner_ids=set(),
                                      billing_enabled=billing),
         )
@@ -302,7 +309,7 @@ class ButtonTests(_Case):
 
         for billing, expected in ((False, None), (True, [FULL_SKU])):
             inter = SimpleNamespace(
-                client=SimpleNamespace(tiers=self.tiers,
+                client=SimpleNamespace(tiers=self.tiers, application_id=APP,
                                        settings=SimpleNamespace(billing_enabled=billing)),
                 guild_id=GUILD,
                 response=SimpleNamespace(is_done=lambda: False, send_message=send_message),
@@ -310,6 +317,62 @@ class ButtonTests(_Case):
             self.assertFalse(await ensure_feature(inter, "multi_channel_reports"))
             view = sent[-1].get("view")
             self.assertEqual(None if view is None else _sku_ids(view), expected)
+
+    @staticmethod
+    def _rejecting(message, sent):
+        """A send that refuses any message with subscribe buttons, like Discord does
+        while the SKUs are unpublished."""
+        async def send(text, **kwargs):
+            view = kwargs.get("view")
+            if view is not None and _sku_ids(view):
+                raise discord.HTTPException(
+                    SimpleNamespace(status=400, reason="Bad Request"),
+                    {"code": 50035, "message": message},
+                )
+            sent.append((text, view))
+            return SimpleNamespace(edit=AsyncMock())
+        return send
+
+    async def test_premium_survives_rejected_buttons(self) -> None:
+        # An admin keeps the trial button; a member gets no view at all.
+        for manage in (True, False):
+            sent = []
+            inter = self._interaction(manage=manage)
+            inter.followup.send = self._rejecting("components.0.sku_id: unpublished", sent)
+            premium = self._premium(True)
+            with self.assertLogs("bot.utils.skus", "ERROR"):
+                await premium.premium.callback(premium, inter)
+            ((text, view),) = sent
+            self.assertIn("Plan: Free", text)
+            self.assertTrue(text.endswith(SUBSCRIBE_UNAVAILABLE))
+            self.assertLessEqual(len(text), 2000)
+            if manage:
+                self.assertEqual(len(view.children), 1)
+            else:
+                self.assertIsNone(view)
+
+    async def test_locked_reply_survives_rejected_buttons(self) -> None:
+        sent = []
+        inter = SimpleNamespace(
+            client=SimpleNamespace(tiers=self.tiers, application_id=APP,
+                                   settings=SimpleNamespace(billing_enabled=True)),
+            guild_id=GUILD,
+            response=SimpleNamespace(
+                is_done=lambda: False,
+                send_message=self._rejecting("components.0.sku_id: unpublished", sent),
+            ),
+        )
+        with self.assertLogs("bot.utils.skus", "ERROR"):
+            self.assertFalse(await ensure_feature(inter, "multi_channel_reports"))
+        self.assertEqual(len(sent), 1)
+        self.assertIsNone(sent[0][1])
+
+    async def test_other_errors_still_raise(self) -> None:
+        inter = self._interaction()
+        inter.followup.send = self._rejecting("content: too long", [])
+        premium = self._premium(True)
+        with self.assertRaises(discord.HTTPException):
+            await premium.premium.callback(premium, inter)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ import re
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -14,6 +15,10 @@ if str(ROOT) not in sys.path:
 
 from bot.utils import skus  # noqa: E402
 from bot.utils.tiers import FULL, MID  # noqa: E402
+
+
+PRODUCTION = 1554267047918047252
+TESTING = 1587522132349554690
 
 
 def _manifest() -> dict:
@@ -25,12 +30,23 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(skus.validate(skus.load_manifest()), [])
 
     def test_lookups(self) -> None:
-        mid_id = skus.sku_id_for("mid")
-        self.assertTrue(mid_id)
-        self.assertEqual(skus.tier_for_sku(mid_id), "mid")
-        self.assertEqual(skus.tier_for_sku(int(skus.sku_id_for("full"))), "full")
+        for app_id in (PRODUCTION, TESTING):
+            for tier in ("mid", "full"):
+                sku_id = skus.sku_id_for(tier, app_id)
+                self.assertTrue(sku_id)
+                self.assertEqual(skus.tier_for_sku(sku_id), tier)
+                self.assertEqual(skus.tier_for_sku(int(sku_id)), tier)
+            self.assertIsNone(skus.sku_id_for("free", app_id))
+        self.assertNotEqual(skus.sku_id_for("mid", PRODUCTION), skus.sku_id_for("mid", TESTING))
         self.assertIsNone(skus.tier_for_sku("1"))
-        self.assertIsNone(skus.sku_id_for("free"))
+
+    def test_unknown_app_sells_nothing(self) -> None:
+        for app_id in (42, None):
+            self.assertIsNone(skus.sku_id_for("mid", app_id))
+            client = SimpleNamespace(
+                application_id=app_id, settings=SimpleNamespace(billing_enabled=True)
+            )
+            self.assertIsNone(skus.subscribe_view(client, (MID, FULL)))
 
     def test_site_prices_match(self) -> None:
         html = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
@@ -60,6 +76,18 @@ class ValidationTests(unittest.TestCase):
         problems = skus.validate(m)
         self.assertTrue(any("description is 161" in p for p in problems))
         self.assertTrue(any("benefits (has 12)" in p for p in problems))
+
+    def test_apps(self) -> None:
+        m = _manifest()
+        production, testing = m["apps"][str(PRODUCTION)], m["apps"][str(TESTING)]
+        testing["sku_ids"]["mid"] = production["sku_ids"]["mid"]
+        del testing["sku_ids"]["full"]
+        production["group_id"] = "group"
+        problems = skus.validate(m)
+        self.assertTrue(any("used twice" in p for p in problems))
+        self.assertTrue(any("Testing: sku_ids needs exactly" in p for p in problems))
+        self.assertTrue(any("snowflake" in p for p in problems))
+        self.assertIn("no apps listed", skus.validate({**m, "apps": {}}))
 
     def test_names_and_tiers(self) -> None:
         m = _manifest()

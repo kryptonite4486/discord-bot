@@ -1,6 +1,19 @@
 # Monetization Plan — LastZ Assistant
 
-Status: started 2026-10-05. Phase 0 is done and Phase 1 is built (with `TIERS_ENFORCED` off). Phase 2 billing code is built (2026-10-08, with `BILLING_ENABLED` off); a live test purchase is still to do.
+Status: started 2026-10-05. Phase 0 is done and Phase 1 is built (with `TIERS_ENFORCED` off). Phase 2 billing code is built (2026-10-08, with `BILLING_ENABLED` off); test purchases on the testing bot are still to do (§4, "Testing purchases").
+
+## To do
+
+In order:
+
+1. [x] Give the testing bot its own SKUs, and let `skus.json` and `scripts/sync_skus.py` handle both apps (2026-12-29).
+2. [x] Test entitlements on the testing bot (§4, "Testing purchases", step 1; 2026-12-29).
+3. [x] Live 100%-off purchases on the testing bot: buy, upgrade, cancel (2026-12-29). Two checks wait on the calendar: 2027-01-29 and 2027-02-05 (step 2).
+4. [ ] Check production, publish the SKUs and set `BILLING_ENABLED=true` (step 3).
+5. [ ] Switch `TIERS_ENFORCED` on, only when the operator says so (§7, Phase 1).
+6. [ ] Set the final quotas from `/ops capacity days:28` (§2 item 14, open decision 3).
+7. [ ] Decide on hosting: stay on the Mac Studio or move the bot to a VPS (open decision 2).
+8. [ ] Launch: App Directory listing (§7, Phase 3).
 
 ## 1. Where the bot is today
 
@@ -34,7 +47,7 @@ These are gaps that must be closed before or alongside charging money. **P0** me
    Then set `MESSAGE_CONTENT_INTENT=false` by default and turn the intent off in the Developer Portal.
 
 ### P1: commercial operations
-8. 🟡 *Built 2026-10-08 (`bot/utils/billing.py`, `bot/cogs/billing.py`); a live test purchase is still to do.* **Payment and entitlement integration.** See §4.
+8. 🟡 *Built 2026-10-08 (`bot/utils/billing.py`, `bot/cogs/billing.py`); test purchases are still to do (§4, "Testing purchases").* **Payment and entitlement integration.** See §4.
 9. **Tier enforcement layer:** feature gates, quotas, and upgrade prompts (§5).
 10. ✅ *Done 2026-10-08: a Discord subscription keeps its plan for 7 days (`PAID_GRACE_DAYS`) after Discord ends it, whatever the reason, since Discord doesn't say whether it was a cancellation or a failed payment; a refund ends it at once. Hiding instead of deleting was already in place.* **Downgrade and grace rules.** Data is never deleted on downgrade. History beyond the tier's window is hidden, not dropped, for at least 90 days. Payment failure gives a 7-day grace period at the paid tier.
 11. ✅ *Done 2026-10-06: `/data export` (Administrator, like `/data delete`; `export` feature on Alliance and Command) sends this channel's or the whole server's metrics as CSV or JSON, optionally limited to a week range, ephemerally, zipped if over the server's upload limit. `/ops export` gives the operator any server's full history, whatever its plan, even after the bot was removed (until the purge). Exports hold `WeeklyMetrics` only: it's the alliance's own game data and what "take my data elsewhere" means. Left out: trivia scores (members' Discord user IDs; a server admin shouldn't get a bulk list of members' IDs, and they're covered by `/trivia reset` and by contacting us), `GuildSettings` (just channel IDs set with `/setup`), entitlements and usage counters (billing and operations records, not the server's data). **History window:** `/data export` shows the same weeks as reports, leaving out weeks older than the plan's window with the same 🔒 note. Otherwise an export would be a way round the window: Alliance shows 26 weeks, and its export would hand over everything. Hidden weeks aren't lost (upgrading shows them, and a downgrade never deletes them), and a server asking for deletion or a full copy gets it from the operator with `/ops export`, which ignores the window so access and deletion requests always cover all data.* **Per-guild export** (CSV/JSON) to make deletion and "take my data elsewhere" requests easy to fulfil. Also a paid feature.
@@ -117,7 +130,33 @@ Notes:
 - ✅ *Built 2026-10-08.* Listen to `on_entitlement_create` / `on_entitlement_update` / `on_entitlement_delete`. On startup, reconcile with `fetch_entitlements` so missed events don't leave a server on the wrong tier. *Reconciles on every new gateway session, not just startup. Discord keeps a subscription's entitlement open-ended until it really ends (renewals and cancellations don't change it), so the row's `EndsAt` is Discord's end plus the grace period.*
 - ✅ *Built 2026-10-08, behind `BILLING_ENABLED`.* Show the upgrade button with Discord's premium/SKU button component. *In `/premium` and in every "needs a higher plan" reply.*
 - Requirements: a verified app, a team-owned application, ToS and Privacy URLs, and an eligible payout country. Check Discord's current revenue share and policies at signup.
-- Fallback if you aren't eligible or prefer it: Stripe Checkout plus a webhook (needs a small always-on HTTPS endpoint, so not the home Mac), or Patreon tiers linked by guild ID. Both write into the same `GuildEntitlement` table.
+
+### Testing purchases
+
+Purchases are tried on the testing bot (`docs/testing-bot.md`) first, so nothing is bought or cancelled against production's SKUs while the flow is unproven. It sells the same two plans under its own SKU IDs, listed under `apps` in `bot/utils/skus.json`.
+
+**1. Test entitlements on the testing bot** (no money involved; `scripts/sync_skus.py --env-file .env.testing entitlements ...`)
+- [x] *Passed 2026-12-29.* `grant --tier mid`: within seconds `/premium` shows "Alliance — subscribed", the audit has `discord_add`, and the report channel gets the thank-you.
+- [x] *Passed 2026-12-29.* Remove it and grant Command: audit `discord_revoke`, then `discord_add`. Discord refuses a second plan from the same group while one is active (error 40074), so an upgrade can only be tried with a purchase (step 2).
+- [x] *Passed 2026-12-29.* Missed events: grant while the bot is stopped, start it, and the reconcile picks it up; remove while stopped, start it, and the plan is revoked.
+- [x] *Passed 2026-12-29.* With a gift on the server: removing the subscription falls back to the gift.
+
+**2. Live purchases on the testing bot** (*bought, upgraded and cancelled 2026-12-29*)
+- [x] SKUs must be published before anyone can buy them, the team included. While they aren't, Discord rejects any message with their subscribe button, so the bot then sends the reply without buttons and logs an error. **Publish first, then turn `BILLING_ENABLED` on.** Publishing as "API only" is enough for the buttons.
+- [x] Team members see the list price, then a $0.00 total. Checkout still needs a payment method (PayPal works).
+- [x] Buy Alliance from `/premium`: recorded within a second, open-ended, with a thank-you in the report channel.
+- [x] Upgrade to Command: it takes effect at once and starts a new month. Discord keeps the one subscription, ends the Alliance entitlement and creates a Command one. The old Alliance row keeps its 7-day grace under Command, which only shows if Command is refunded in that week.
+- [x] Cancel: the entitlement doesn't change and `/premium` still shows Command. Discord's subscription has `canceled_at` set and status 2 (inactive), not 1 (ending) as expected; the bot doesn't use it.
+- [ ] **2027-01-29:** Discord ends the Command entitlement (about 20:13 UTC) and the bot sets `EndsAt` 7 days later.
+- [ ] **2027-02-05:** the server is on Free.
+- We can't trigger refunds; the unit tests cover the delete event.
+- [x] Both SKUs unpublished on the testing app again.
+
+**3. Production, before selling**
+- [ ] One test entitlement in the operator's server, then remove it.
+- [ ] Copy the current `skus.json` text into the portal (Command's changed 2026-12-29), publish both SKUs (Store and API), then set `BILLING_ENABLED=true` and buy once at 100% off as a team member. Cancel it afterwards.
+
+**Fallback** if you aren't eligible or prefer it: Stripe Checkout plus a webhook (needs a small always-on HTTPS endpoint, so not the home Mac), or Patreon tiers linked by guild ID. Both write into the same `GuildEntitlement` table.
 
 ## 5. Entitlement model and enforcement
 
@@ -209,8 +248,8 @@ Why not Discord test entitlements? They are meant for testing, and creating them
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | **0. Harden** (P0 items 1–7) | Owner-only `/ops`, `GuildSettings` + `/setup`, usage metering (counting only, no enforcement), fair queue, deletion, ToS/Privacy, `/ingest batch` via @mention, intent off | No server admin can affect another server; a week of real usage data per guild |
-| **1. Entitlements without billing** 🟡 *Built 2026-10-06, with `TIERS_ENFORCED` off by default (the operator turns it on later): tiers, feature checks, weekly OCR quota, `/premium`, `/ops grant/revoke/extend/show/list`; history windows (4 / 26 / all weeks via `TierPolicy.history_weeks`, one `min_week` filter in `database.py`, a footer naming hidden weeks); channel limit (1 / 3 / unlimited channels with data; over the limit after a downgrade, the most recently written channels stay writable and the rest are read-only, never deleted); chart watermark on Free (`clean_charts` flag on Alliance and Command; kept, see decision 4); OCR priority lanes (weighted round-robin, Standard/Priority/Highest); gift codes (`/ops code create/list/revoke`, `/redeem`: hashed codes, use limits, expiry, one redemption per server, rate-limited); gift expiry reminders (operator DM at 7 days, server heads-up in the report channel at 3 days, sent once per end date); `/data export` (`export` flag on Alliance and Command, follows the history window; `/ops export` for the operator); free 14-day Command trials, once per server (§2 item 17), pulled forward from Phase 2. Still to do: permanent Full gift for the operator's own server, friendly-alliance trial, then switching enforcement on.* | `GuildEntitlement`, tier policy, gates and quotas, `/premium`, gifting commands, permanent Full gift for existing servers | Gates covered by tests; your own server unaffected; 2–3 friendly alliances on gifted Full and Mid |
-| **2. Billing** 🟡 *Code built 2026-10-08 with `BILLING_ENABLED` off; still to do: a live test purchase (team members check out at 100% off), then publish the SKUs and turn it on.* | Discord SKUs and entitlement events, reconciliation on startup, downgrade/grace handling (trials done early, in Phase 1) | A test purchase upgrades, cancels and downgrades a server correctly |
+| **1. Entitlements without billing** 🟡 *Built 2026-10-06, with `TIERS_ENFORCED` off by default (the operator turns it on later): tiers, feature checks, weekly OCR quota, `/premium`, `/ops grant/revoke/extend/show/list`; history windows (4 / 26 / all weeks via `TierPolicy.history_weeks`, one `min_week` filter in `database.py`, a footer naming hidden weeks); channel limit (1 / 3 / unlimited channels with data; over the limit after a downgrade, the most recently written channels stay writable and the rest are read-only, never deleted); chart watermark on Free (`clean_charts` flag on Alliance and Command; kept, see decision 4); OCR priority lanes (weighted round-robin, Standard/Priority/Highest); gift codes (`/ops code create/list/revoke`, `/redeem`: hashed codes, use limits, expiry, one redemption per server, rate-limited); gift expiry reminders (operator DM at 7 days, server heads-up in the report channel at 3 days, sent once per end date); `/data export` (`export` flag on Alliance and Command, follows the history window; `/ops export` for the operator); free 14-day Command trials, once per server (§2 item 17), pulled forward from Phase 2. The operator's own server has its permanent Full gift and friendly alliances are on gifted plans (done 2026-10-08). Still to do: switching enforcement on.* | `GuildEntitlement`, tier policy, gates and quotas, `/premium`, gifting commands, permanent Full gift for existing servers | Gates covered by tests; your own server unaffected; 2–3 friendly alliances on gifted Full and Mid |
+| **2. Billing** 🟡 *Code built 2026-10-08 with `BILLING_ENABLED` off; still to do: test purchases on the testing bot, then a check on production, publishing the SKUs and turning it on (§4, "Testing purchases").* | Discord SKUs and entitlement events, reconciliation on startup, downgrade/grace handling (trials done early, in Phase 1) | A test purchase upgrades, cancels and downgrades a server correctly |
 | **3. Launch** | Support server, App Directory listing, founding-alliance offer | First 10 paying servers |
 | **4. Full-tier extras** | Scheduled weekly report, role-based access, cross-server alliance view, cloud OCR fallback | Driven by what paying servers ask for |
 

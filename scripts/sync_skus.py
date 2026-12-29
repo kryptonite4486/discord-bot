@@ -16,11 +16,12 @@ check compares those; price, description and benefits can only be compared
 by eye against ``portal``.
 
 Test entitlements give a server a SKU without paying, until removed. They're
-for trying the purchase flow; the bot doesn't act on Discord entitlements yet
-(docs/monetization-plan.md, Phase 2).
+for trying the purchase flow, and the bot treats them like a subscription.
 
-Uses DISCORD_TOKEN from the environment or .env, and refuses to run with a
-different app's token than skus.json names (the testing bot has no SKUs).
+Uses DISCORD_TOKEN from --env-file (default .env, the production bot). For the
+testing bot, put ``--env-file .env.testing`` before the command. The token
+decides which app under ``apps`` in skus.json is checked; an app that isn't
+listed there is refused.
 """
 
 from __future__ import annotations
@@ -65,19 +66,21 @@ def request(client: httpx.Client, method: str, path: str, **kw) -> httpx.Respons
 
 
 def check(client: httpx.Client, app_id: str, manifest: dict, require_published: bool) -> int:
+    ours = manifest["apps"][app_id]
     live = {s["id"]: s for s in request(client, "GET", f"/applications/{app_id}/skus").json()}
     problems: list[str] = []
     unpublished: list[str] = []
 
-    group = live.get(manifest.get("group_id") or "")
+    group = live.get(ours["group_id"])
     if group is None or group["type"] != SUBSCRIPTION_GROUP:
-        problems.append(f"subscription group {manifest.get('group_id')} not found")
+        problems.append(f"subscription group {ours['group_id']} not found")
 
     for sku in manifest["skus"]:
         label = f"{sku['name']} ({sku['tier']})"
-        got = live.get(sku.get("id") or "")
+        sku_id = ours["sku_ids"][sku["tier"]]
+        got = live.get(sku_id)
         if got is None:
-            problems.append(f"{label}: SKU {sku.get('id')} not found; create it in the portal "
+            problems.append(f"{label}: SKU {sku_id} not found; create it in the portal "
                             "and put its ID in skus.json")
             continue
         if got["type"] != SUBSCRIPTION:
@@ -91,7 +94,7 @@ def check(client: httpx.Client, app_id: str, manifest: dict, require_published: 
             unpublished.append(label)
         print(f"{label}: SKU {got['id']}, {'published' if published else 'unpublished'}")
 
-    known = {s.get("id") for s in manifest["skus"]} | {manifest.get("group_id")}
+    known = {*ours["sku_ids"].values(), ours["group_id"]}
     for sku in live.values():
         if sku["id"] not in known and sku["type"] == SUBSCRIPTION:
             state = "published" if sku["flags"] & AVAILABLE else "unpublished"
@@ -111,7 +114,7 @@ def check(client: httpx.Client, app_id: str, manifest: dict, require_published: 
 def portal(manifest: dict) -> int:
     """Print each SKU's store listing in the order the portal asks for it."""
     for sku in manifest["skus"]:
-        print(f"=== {sku['name']}  (SKU {sku.get('id')}) ===")
+        print(f"=== {sku['name']} ===")
         print("Type:        Guild Subscription")
         print(f"Name:        {sku['name']}")
         print(f"Price:       ${sku['price_usd']:.2f} / month")
@@ -124,15 +127,15 @@ def portal(manifest: dict) -> int:
 
 
 def entitlements(client: httpx.Client, app_id: str, manifest: dict, args) -> int:
-    by_tier = {s["tier"]: s for s in manifest["skus"]}
-    names = {s.get("id"): s["name"] for s in manifest["skus"]}
+    by_tier = manifest["apps"][app_id]["sku_ids"]
+    names = {by_tier[s["tier"]]: s["name"] for s in manifest["skus"]}
     if args.action == "list":
         params = {"exclude_ended": "true", "limit": 100}
         if args.guild:
             params["guild_id"] = args.guild
         rows = request(client, "GET", f"/applications/{app_id}/entitlements", params=params).json()
         for e in rows:
-            kind = "test" if e.get("type") == 4 else f"type {e.get('type')}"
+            kind = "test" if e.get("user_id") == app_id else f"type {e.get('type')}"
             print(f"{e['id']}  guild {e.get('guild_id')}  {names.get(e['sku_id'], e['sku_id'])}  "
                   f"{kind}  ends {e.get('ends_at') or '-'}")
         if not rows:
@@ -141,9 +144,9 @@ def entitlements(client: httpx.Client, app_id: str, manifest: dict, args) -> int
         if not args.guild or args.tier not in by_tier:
             print("grant needs --guild and --tier (mid or full)", file=sys.stderr)
             return 2
-        body = {"sku_id": by_tier[args.tier]["id"], "owner_id": args.guild, "owner_type": OWNER_GUILD}
+        body = {"sku_id": by_tier[args.tier], "owner_id": args.guild, "owner_type": OWNER_GUILD}
         e = request(client, "POST", f"/applications/{app_id}/entitlements", json=body).json()
-        print(f"Granted test entitlement {e['id']}: {by_tier[args.tier]['name']} for guild {args.guild}")
+        print(f"Granted test entitlement {e['id']}: {names[by_tier[args.tier]]} for guild {args.guild}")
     elif args.action == "remove":
         if not args.id:
             print("remove needs --id (from `entitlements list`)", file=sys.stderr)
@@ -187,10 +190,11 @@ def main() -> int:
     headers = {"Authorization": f"Bot {token}", "User-Agent": "LastZAssistant SKU sync"}
     with httpx.Client(headers=headers, timeout=30) as client:
         app = request(client, "GET", "/applications/@me").json()
-        if app["id"] != manifest["application_id"]:
-            print(f"This token is for {app['name']} ({app['id']}); skus.json is for app "
-                  f"{manifest['application_id']}. Use the production bot's .env.", file=sys.stderr)
+        if app["id"] not in manifest["apps"]:
+            print(f"This token is for {app['name']} ({app['id']}), which isn't under \"apps\" "
+                  "in skus.json.", file=sys.stderr)
             return 1
+        print(f"App: {app['name']}")
         if args.command == "entitlements":
             return entitlements(client, app["id"], manifest, args)
         return check(client, app["id"], manifest, args.require_published)

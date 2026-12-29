@@ -23,7 +23,7 @@ from discord.ext import commands
 
 from bot.utils.guild import guild_id_from_interaction
 from bot.utils.gift_codes import AttemptLimiter, hash_code, normalize_code
-from bot.utils.skus import add_subscribe_buttons
+from bot.utils.skus import add_subscribe_buttons, send_with_subscribe
 from bot.utils.tiers import (
     FEATURE_NAMES,
     FREE,
@@ -357,11 +357,13 @@ class Premium(commands.Cog):
         view = TrialView(self) if can_manage and trial_available(status, claimed_at) else None
         if offer:
             view = view or discord.ui.View(timeout=None)
-            add_subscribe_buttons(view, offer)
+            add_subscribe_buttons(view, offer, self.bot.application_id)
         if view is None:
             await interaction.followup.send(text, ephemeral=True)
         else:
-            message = await interaction.followup.send(text, ephemeral=True, view=view, wait=True)
+            message = await send_with_subscribe(
+                interaction.followup.send, text, view, ephemeral=True, wait=True
+            )
             if isinstance(view, TrialView):
                 view.message = message
 

@@ -49,6 +49,9 @@ Both bots share the OCR server, so keep large test uploads away from reset day.
 2. **Settings.** In the main checkout, copy `.env.testing.example` to
    `.env.testing` and fill it in. Every worktree uses that one file. Git ignores it.
 3. **Emojis.** `scripts/upload_emojis.py --env-file .env.testing`
+4. **Subscriptions.** The app has its own copies of the two paid plans, for test
+   purchases. Their IDs are under `apps` in `bot/utils/skus.json`; check them with
+   `scripts/sync_skus.py --env-file .env.testing`.
 
 ## Database changes
 
