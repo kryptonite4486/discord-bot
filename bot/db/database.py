@@ -27,10 +27,12 @@ ROSTER_PROMPT_CAP = 150
 ROSTER_CARD_DAYS = 14
 
 # UsageLedger measures. ocr_images counts every image sent to the vision
-# model (failed ones too: they still cost GPU time).
+# model (failed ones too: they still cost GPU time); detailed_images says how
+# many of those were /detailed's, which has its own weekly allowance.
 USAGE_KINDS = (
     "ocr_batches",
     "ocr_images",
+    "detailed_images",
     "ocr_failed",
     "ocr_seconds",
     "ocr_wait_seconds",
@@ -306,7 +308,7 @@ CREATE TABLE IF NOT EXISTS StateDate (
     PRIMARY KEY (State, Kind, GuildId)
 );
 
--- Detailed player stats (/detailed, operator only): one row per week for each
+-- Detailed player stats (/detailed): one row per week for each
 -- captured alliance, rivals included, and one per member. Kept apart from
 -- WeeklyMetrics so rivals never reach its reports or name matching. Not split
 -- by channel: the data is about the game's state, not one alliance's channel.

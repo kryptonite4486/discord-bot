@@ -1614,6 +1614,7 @@ class Ingest(commands.Cog):
         started_at: float | None,
         images: int,
         failed: int,
+        detailed: bool = False,
     ) -> None:
         """Add one OCR batch to the server's usage counters (never raises)."""
         now = time.monotonic()
@@ -1625,6 +1626,7 @@ class Ingest(commands.Cog):
                 {
                     "ocr_batches": 1,
                     "ocr_images": images,
+                    "detailed_images": images if detailed else 0,
                     "ocr_failed": failed,
                     "ocr_seconds": now - ran_from,
                     "ocr_wait_seconds": ran_from - queued_at,

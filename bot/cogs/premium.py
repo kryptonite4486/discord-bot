@@ -68,6 +68,7 @@ def format_premium(
     support_url: str | None = None,
     trivia_questions: tuple[int, int, int] | None = None,
     on_sale: bool = False,
+    detailed_used: int = 0,
 ) -> str:
     policy = status.policy
     limit = policy.ocr_images_per_week
@@ -79,6 +80,11 @@ def format_premium(
         f"Screenshots this week: **{used} / {limit}** "
         f"(week started {quota_week_start().isoformat()}, resets Sunday 02:00 UTC)",
     ]
+    if policy.detailed_images_per_week:
+        lines.append(
+            f"`/detailed` screenshots this week: **{detailed_used} / "
+            f"{policy.detailed_images_per_week}** (counted separately)"
+        )
     if channels is not None:
         lines.append(f"Channels with data: **{channels} / {_channel_cap(policy)}**")
     if trial_note:
@@ -89,6 +95,7 @@ def format_premium(
         "```",
         _row("", FREE.name, MID.name, FULL.name),
         _row("Screenshots / week", *(t.ocr_images_per_week for t in PLANS)),
+        _row("/detailed shots / wk", *(t.detailed_images_per_week or "–" for t in PLANS)),
         _row("Weeks of history", *(_weeks(t) for t in PLANS)),
         _row("Channels with data", *(_channel_cap(t) for t in PLANS)),
     ]
@@ -101,14 +108,10 @@ def format_premium(
         "Manual entry, `/ingest image`, `/ingest text`, the weekly, versus, tech "
         "and leaderboard reports, and the mix-up flags are free on every plan."
     )
-    lines.append(
-        "* `/report roadmap` also needs detailed player stats, which we switch on per "
-        "server. Ask us first."
-    )
     if not enforced:
         lines.append(
-            "\n_Plan limits aren't switched on yet, so everything except roadmaps "
-            "currently works on every server._"
+            "\n_Plan limits aren't switched on yet, so everything except `/detailed` "
+            "and roadmaps currently works on every server._"
         )
     support = f"[support server](<{support_url}>) or " if support_url else ""
     if on_sale:
@@ -157,7 +160,8 @@ FEATURE_LABELS = {
     "clean_charts": "Unwatermarked charts",
     "export": "CSV/JSON export",
     "cross_server_trivia": "Cross-server trivia",
-    "roadmaps": "Player roadmaps*",
+    "detailed_stats": "/detailed stats",
+    "roadmaps": "Player roadmaps",
 }
 assert set(FEATURE_LABELS) == set(FEATURE_NAMES), "label every gated feature"
 assert all(len(label) <= LABEL_WIDTH for label in FEATURE_LABELS.values()), "labels must fit"
@@ -348,6 +352,7 @@ class Premium(commands.Cog):
             support_url=self.bot.settings.support_url,
             trivia_questions=_trivia_questions(self.bot),
             on_sale=on_sale,
+            detailed_used=await tiers.ocr_used_this_week(guild_id, detailed=True),
         )
         view = TrialView(self) if can_manage and trial_available(status, claimed_at) else None
         if offer:

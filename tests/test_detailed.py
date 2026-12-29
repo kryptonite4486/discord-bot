@@ -26,7 +26,6 @@ from discord.ext import commands  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from bot.cogs import detailed as cog  # noqa: E402
-from bot.cogs.help_cmd import HelpCmd  # noqa: E402
 from bot.cogs.ingest import Ingest  # noqa: E402
 from bot.db import Database  # noqa: E402
 from bot.ocr import detailed as ocr  # noqa: E402
@@ -34,8 +33,9 @@ from bot.ocr.pipeline import VisionOCR  # noqa: E402
 from bot.ocr.vision import VisionOCRError  # noqa: E402
 from bot.reporting import detailed as reports  # noqa: E402
 from bot.utils.archive import ImageSource, extract_images_from_zip  # noqa: E402
+from bot.utils.tiers import FeatureLocked, Tiers  # noqa: E402
 
-GUILD, OWNER, LISTED = 7, 100, 8
+GUILD, OWNER, OTHER = 7, 100, 8
 WEEK1, WEEK2 = "2026-12-20", "2026-12-27"
 SERVER = VisionOCR("http://x/v1", "m")
 
@@ -421,65 +421,56 @@ class ReportTests(unittest.TestCase):
         self.assertIsNone(reports.player_chart("Ann", mine[:1]))
 
 
-class AccessTests(unittest.IsolatedAsyncioTestCase):
-    def _bot(self, owners=frozenset({OWNER}), control=GUILD, listed=(LISTED,)):
-        calls = []
+class AccessTests(DbCase):
+    def _interaction(self, tiers, guild: int, user: int = 5):
+        sent = []
 
-        async def add_cog(c, **kwargs):
-            calls.append(kwargs)
+        async def send_message(text, ephemeral=False):
+            sent.append(text)
 
-        bot = SimpleNamespace(
-            settings=SimpleNamespace(
-                bot_owner_ids=owners, control_guild_id=control,
-                detailed_guild_ids=frozenset(listed),
-            ),
-            add_cog=add_cog,
+        inter = SimpleNamespace(
+            user=SimpleNamespace(id=user), guild_id=guild, type=None,
+            client=SimpleNamespace(tiers=tiers),
+            response=SimpleNamespace(send_message=send_message, is_done=lambda: False),
         )
-        return bot, calls
+        return inter, sent
 
-    async def test_who_may_use_it(self) -> None:
-        bot, _ = self._bot()
-        for user, guild, expected in (
-            (OWNER, GUILD, True), (5, GUILD, False),  # control server: operator only
-            (5, LISTED, True), (OWNER, 1, False),
-        ):
-            sent = []
-
-            async def send_message(text, ephemeral=False):
-                sent.append(text)
-
-            inter = SimpleNamespace(
-                user=SimpleNamespace(id=user), guild_id=guild, type=None,
-                response=SimpleNamespace(send_message=send_message),
-            )
+    async def test_control_server_is_for_operators(self) -> None:
+        bot = SimpleNamespace(settings=SimpleNamespace(
+            bot_owner_ids=frozenset({OWNER}), control_guild_id=GUILD,
+        ))
+        for user, guild, expected in ((OWNER, GUILD, True), (5, GUILD, False), (5, OTHER, True)):
+            inter, sent = self._interaction(None, guild, user)
             ctx = contextlib.nullcontext() if expected else self.assertLogs("bot.cogs.detailed")
             with self.subTest(user=user, guild=guild), ctx:
                 self.assertIs(await cog.Detailed(bot).interaction_check(inter), expected)
                 self.assertEqual(len(sent), 0 if expected else 1)
 
-    async def test_registered_in_listed_and_control_servers(self) -> None:
-        for kwargs, expected in (
-            ({}, [GUILD, LISTED]),
-            ({"owners": frozenset()}, [LISTED]),
-            ({"listed": ()}, [GUILD]),
-            ({"control": None, "listed": ()}, None),
-        ):
-            bot, calls = self._bot(**kwargs)
-            await cog.setup(bot)
-            with self.subTest(**kwargs):
-                got = [g.id for g in calls[0]["guilds"]] if calls else None
-                self.assertEqual(got, expected)
+    async def test_every_command_needs_the_command_plan(self) -> None:
+        """Also while tiers aren't enforced; Alliance isn't enough."""
+        for guild, tier in ((1, "mid"), (2, "full")):
+            await self.db.add_entitlement(
+                str(guild), tier, "gift", starts_at="2026-01-01 00:00:00", ends_at=None,
+                granted_by=None, reason=None,
+            )
+        for command in cog.Detailed(SimpleNamespace()).detailed.commands:
+            (check,) = [c for c in command.checks if getattr(c, "feature", "") == "detailed_stats"]
+            for enforced in (False, True):
+                tiers = Tiers(self.db, enforced=enforced)
+                with self.subTest(command=command.name, enforced=enforced):
+                    for guild in (1, 3):  # Alliance, Free
+                        inter, sent = self._interaction(tiers, guild)
+                        with self.assertRaises(FeatureLocked):
+                            await check(inter)
+                        self.assertIn("**Command** plan", sent[0])
+                    inter, sent = self._interaction(tiers, 2)
+                    self.assertTrue(await check(inter))
+                    self.assertEqual(sent, [])
 
     async def test_command_tree(self) -> None:
         bot = commands.Bot(command_prefix="!", intents=discord.Intents.none())
-        bot.settings = SimpleNamespace(
-            bot_owner_ids=frozenset({OWNER}), control_guild_id=GUILD,
-            detailed_guild_ids=frozenset({LISTED}),
-        )
         await cog.setup(bot)
-        self.assertEqual(bot.tree.get_commands(), [])
-        self.assertEqual(len(bot.tree.get_commands(guild=discord.Object(id=LISTED))), 1)
-        (group,) = bot.tree.get_commands(guild=discord.Object(id=GUILD))
+        (group,) = bot.tree.get_commands()  # global
         payload = group.to_dict(bot.tree)  # what Discord gets; checks nothing is missing
         self.assertIsNone(payload["default_member_permissions"])  # open, like /ingest
         self.assertEqual(
@@ -617,7 +608,7 @@ class RenameTests(ImportCase):
         self.assertEqual(names, {"Rmsoe", "Bob"})
 
     async def test_admins_only(self) -> None:
-        (check,) = cog.Detailed.detailed_rename.checks
+        (check,) = [c for c in cog.Detailed.detailed_rename.checks if not hasattr(c, "feature")]
         for admin in (True, False):
             inter = SimpleNamespace(permissions=discord.Permissions(administrator=admin))
             with self.subTest(admin=admin):
@@ -659,29 +650,6 @@ class CommandTests(DbCase):
             if command.name != "help":
                 self.assertIn(f"`/detailed {command.name}`", text)
 
-    async def test_main_help_points_here_only_where_available(self) -> None:
-        settings = SimpleNamespace(
-            detailed_guild_ids=frozenset({LISTED}), control_guild_id=GUILD,
-            support_url="https://example.com",
-        )
-        bot = SimpleNamespace(settings=settings, tree=SimpleNamespace(walk_commands=list))
-        detailed = cog.Detailed(bot)
-        for loaded, guild, expected in (
-            (detailed, LISTED, True), (detailed, 999, False), (None, LISTED, False)
-        ):
-            bot.get_cog = lambda name, found=loaded: found
-            send = AsyncMock()
-            inter = SimpleNamespace(
-                guild_id=guild, user=SimpleNamespace(id=5),
-                response=SimpleNamespace(defer=AsyncMock()),
-                followup=SimpleNamespace(send=send),
-            )
-            with patch("bot.cogs.help_cmd.help_with_locks", AsyncMock(return_value="Help")):
-                await HelpCmd(bot).help_slash.callback(HelpCmd(bot), inter)
-            text = "".join(call.args[0] for call in send.await_args_list)
-            with self.subTest(guild=guild, loaded=bool(loaded)):
-                self.assertEqual("/detailed help" in text, expected)
-
     async def test_import_then_reports(self) -> None:
         """The slash commands themselves, with a stand-in interaction."""
         buf = io.BytesIO()
@@ -719,6 +687,10 @@ class CommandTests(DbCase):
         with patch.object(ocr, "request_rows", request):
             await c.detailed_import.callback(c, inter, archive)
         self.assertIn("saved **1** of 97", sent[-1][0][0])
+        # Counted against /detailed's allowance, not /ingest's.
+        tiers = Tiers(self.db, enforced=True)
+        self.assertEqual(await tiers.ocr_used_this_week(str(GUILD), detailed=True), 2)
+        self.assertEqual(await tiers.ocr_used_this_week(str(GUILD)), 0)
         # One player's screenshot, straight from the phone.
         picture = SimpleNamespace(
             filename="IMG_1.jpg", content_type="image/jpeg", size=9, id=2,
@@ -734,11 +706,11 @@ class CommandTests(DbCase):
         self.assertIn("isn't a readable picture", sent[-1][0][0])
         # A quota with too little left refuses the zip whole.
         bot.tiers = SimpleNamespace(
-            reserve_ocr=AsyncMock(return_value=(1, 249, 250)), release_ocr=MagicMock()
+            reserve_ocr=AsyncMock(return_value=(1, 2499, 2500)), release_ocr=MagicMock()
         )
         await c.detailed_import.callback(c, inter, archive)
-        self.assertIn("only 1 of this server's 250", sent[-1][0][0])
-        bot.tiers.release_ocr.assert_called_once_with(str(GUILD), 1)
+        self.assertIn("only 1 of this server's 2,500 weekly `/detailed`", sent[-1][0][0])
+        bot.tiers.release_ocr.assert_called_once_with(str(GUILD), 1, detailed=True)
         hero = SimpleNamespace(value="hero")
         await c.detailed_alliances.callback(c, inter)
         await c.detailed_top.callback(c, inter, hero, "bng")

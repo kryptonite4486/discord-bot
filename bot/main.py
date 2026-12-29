@@ -140,7 +140,6 @@ class LastZAssistant(commands.Bot):
                     list(self.guilds),
                     dev_guild_id=self.settings.dev_guild_id,
                     control_guild_id=self.settings.control_guild_id,
-                    extra_guild_ids=self.settings.detailed_guild_ids,
                 )
                 for line in result.summary().splitlines():
                     log.info("Command sync: %s", line.replace("**", ""))

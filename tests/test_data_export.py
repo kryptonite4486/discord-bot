@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
 from bot.cogs.data import Data  # noqa: E402
 from bot.cogs.ops import NOT_OPERATOR_MESSAGE, Ops  # noqa: E402
 from bot.db import Database  # noqa: E402
+from bot.ocr.detailed import AllianceSummary, PlayerDetails  # noqa: E402
 from bot.utils.export import fit_upload  # noqa: E402
 from bot.utils.guild import channel_display_name  # noqa: E402
 from bot.utils.tiers import FREE, FULL, MID, Tiers, ensure_feature, quota_week_start  # noqa: E402
@@ -161,6 +162,40 @@ class DataExportTests(_DbCase):
         self.assertEqual(by_player["Bob"]["value"], 65400000)
         self.assertEqual(by_player["Old"]["channel_id"], "")
         self.assertEqual(by_player["Old"]["channel_name"], "(unassigned)")
+
+    async def _add_detailed(self) -> None:
+        for guild, week, name in ((G, W1, "Ann"), (G, W3, "Rival"), (OTHER, W3, "Eve")):
+            await self.db.save_detailed(
+                guild, week, AllianceSummary("BNG", "Bang", "Boss", 900, 97),
+                [PlayerDetails(name, 15, 7, 1, 2, 3, 4, 5)],
+            )
+
+    async def test_whole_server_adds_detailed_stats(self) -> None:
+        await self._add_detailed()
+        inter = await self._export(scope="server")
+        self.assertEqual(len(inter.followups), 2)
+        text, name, rows = self._csv(inter)
+        self.assertEqual(name, f"lastz-{G}-detailed.csv")
+        self.assertIn("**2** row(s) of detailed player stats", text)
+        self.assertEqual([r["player"] for r in rows], ["Ann", "Rival"])  # no other server's
+        self.assertEqual(
+            (rows[0]["alliance_tag"], rows[0]["hero"], rows[0]["alliance_members"]),
+            ("BNG", "4", "97"),
+        )
+        inter = await self._export(scope="server", fmt="json", from_week=W2)
+        doc = json.loads(inter.followups[-1][1][1])
+        self.assertEqual([r["week"] for r in doc["rows"]], [W3])
+        self.assertEqual(len((await self._export()).followups), 1)  # one channel
+
+    async def test_hidden_detailed_weeks_are_left_out_and_named(self) -> None:
+        old = "2020-01-05"
+        await self.db.save_detailed(
+            G, old, AllianceSummary("BNG", "", "", None, None),
+            [PlayerDetails("Ann", 15, 7, 1, 2, 3, 4, 5)],
+        )
+        inter = await self._export(scope="server", tiers=Tiers(self.db, enforced=True))
+        self.assertIn("🔒", inter.followups[0][0])
+        self.assertNotIn("detailed", " ".join(t for t, _ in inter.followups))
 
     async def test_week_filter(self) -> None:
         inter = await self._export(scope="server", from_week="2026-09-29", to_week=W3)

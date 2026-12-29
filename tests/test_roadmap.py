@@ -300,7 +300,7 @@ class DbCase(unittest.IsolatedAsyncioTestCase):
             db=self.db,
             tiers=Tiers(self.db, enforced=False),
             settings=SimpleNamespace(
-                detailed_guild_ids=frozenset({GUILD}), control_guild_id=99, bot_owner_ids=frozenset({5}),
+                control_guild_id=99, bot_owner_ids=frozenset({5}),
                 roadmap_llm_enabled=False, roadmap_llm_model="", ocr_vision_base_url="http://x/v1",
                 ocr_vision_api_key="",
             ),
@@ -399,9 +399,13 @@ class CommandTests(DbCase):
         await Reports.report_roadmap.callback(self.cog, inter, player)
 
     async def test_refused_without_detailed_stats(self) -> None:
-        for guild_id, words in ((1, "aren't enabled"), (99, "operator")):
+        for loaded, guild_id, words in ((False, GUILD, "aren't available"), (True, 99, "operator")):
+            if not loaded:
+                cogs, self.bot.get_cog = self.bot.get_cog, lambda name: None
             inter = self._interaction(guild_id)
             await self._run(inter)
+            if not loaded:
+                self.bot.get_cog = cogs
             self.assertIn(words, inter.response.send_message.call_args.args[0])
             inter.followup.send.assert_not_called()
 

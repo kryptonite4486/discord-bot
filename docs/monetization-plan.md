@@ -75,7 +75,7 @@ The unit of sale is **one Discord server**, which is usually one alliance. Allia
 | | **Free** | **Mid — "Alliance"** | **Full — "Command"** |
 |---|---|---|---|
 | Price | $0 | **$7.99/mo** | **$19.99/mo** |
-| OCR images / week | 25 (roughly one dataset for a small alliance) | 250 | 1,000 (fair use) |
+| OCR images / week | 25 (roughly one dataset for a small alliance) | 250 | 1,000 (fair use), plus 2,500 for `/detailed` |
 | OCR queue priority | Standard | Priority | Highest |
 | Tracked channels (datasets) | 1 | 3 | Unlimited |
 | History visible in reports | 4 weeks | 26 weeks | Unlimited |
@@ -95,7 +95,8 @@ The unit of sale is **one Discord server**, which is usually one alliance. Allia
 | Cross-server alliance linking *(new, later)* | — | — | ✅ |
 | Trivia questions | 25 (Last Z only) | + standard bank (89) | + extended bank (filtered Open Trivia DB, CC BY-SA 4.0, credited) |
 | Cross-server trivia | — | — | ✅ |
-| Detailed player stats, `/detailed` *(later; for now only servers in `DETAILED_GUILD_IDS`, whatever their plan; needs a higher Command quota first, see notes)* | — | — | ✅ |
+| Detailed player stats, `/detailed`, with its own 2,500 images a week | — | — | ✅ |
+| Player roadmaps, `/report roadmap` | — | — | ✅ |
 | `/planner` link | ✅ | ✅ | ✅ |
 
 Notes:
@@ -105,7 +106,7 @@ Notes:
 - **Retention limits hide history, they don't delete it.** Upgrading reveals all history at once, which is a strong conversion moment.
 - **OCR queue priority is a weighted share, not a hard jump.** Free is Standard, Mid is Priority and Full is Highest. When a slot frees up, the queue first picks a level by smooth weighted round-robin (weights 1 : 2 : 4), then the server in that level whose last turn was longest ago. Servers still take turns one whole request at a time. While every level has work waiting, every 7 turns go 4 to Full, 2 to Mid and 1 to Free, spread out rather than bunched. Free never gets less than a 1-in-7 share (1-in-5 against Full alone), so paid load can slow Free servers but never starve them. We chose this over strict priority with an aging bound because its guarantee is counted in turns. An aging timer would have to be tuned against requests that range from one image to a 50-image zip, and when it fires, a backlog of aged Free requests would jump ahead of paid ones all at once. A level with nothing waiting builds up no credit. The level is looked up from the server's tier when a request is queued. With `TIERS_ENFORCED` off, every server is Standard and the queue behaves exactly as before. Users still only see how many of their own server's requests are ahead (priority never reorders one server's requests). `/ops queue` shows each waiting server's lane.
 - **OCR quota is the main cost lever.** Tune the numbers once the capacity benchmark (§2 item 14) is done. If one Mac can't handle 1,000 images per week per Full server at peak, cap Full at a lower number or add a cloud fallback before selling more.
-- **Rolling `/detailed` out to Command will likely need a higher Command quota** (noted 2026-12-29). `/detailed` alone can reasonably use 1,000 images a week: it takes one picture per player, so a full alliance is about 100, and tracking the state's top alliances is 10 or more of those. In the week of 2026-12-27 OnE Vision stored 1,044 players from 12 alliances and used 1,236 images in all, over today's limit of 1,000. Before the rollout, either raise the Command limit or give `/detailed` its own weekly allowance, so it can't use up the images `/ingest` needs. Check the new number against `/ops capacity` first: doubling the quota halves how many full-quota Command servers one OCR slot can carry. The limit is also stated in `TierPolicy`, `bot/utils/skus.json`, the Discord SKU listing and the site, so change them together.
+- **`/detailed` has its own weekly allowance** (decided and built 2026-12-29): Command gets 2,500 `/detailed` images a week on top of the 1,000 for `/ingest`, so neither uses up the other. It takes one picture per player, so a full alliance is about 100 and the allowance covers about 25 alliances a week, or 3 a day. In the week of 2026-12-27 OnE Vision stored 1,044 players from 12 alliances. `/detailed` needs Command even while `TIERS_ENFORCED` is off, like roadmaps; the 2,500 limit itself is only enforced with it on. The usage ledger counts every image in `ocr_images` and `/detailed`'s also in `detailed_images`. A Command server at full quota now sends up to 3,500 images a week, 3.5 times as many as before, so far fewer such servers fit on one Mac; `/ops capacity` includes both. The limits are also in `TierPolicy`, `bot/utils/skus.json`, the Discord SKU listing and the site, so change them together.
 - Launch offer: the free 14-day Command trial, started automatically when the bot joins a new server (§2 item 17), so nothing has to be handed out by hand. A Discord subscription has one price for everyone, so there is no discounted founding price; a gift-code founding offer was considered and dropped 2026-10-08.
 
 ## 4. Payments
@@ -217,5 +218,5 @@ Why not Discord test entitlements? They are meant for testing, and creating them
 
 1. Discord Premium Apps vs Stripe. This depends on eligibility and revenue share.
 2. Whether to keep everything on the Mac Studio or move the bot process to a VPS before taking money.
-3. Final quota numbers after the capacity benchmark, including a higher Command limit or a separate allowance for `/detailed` before it joins that plan (§3 notes).
+3. Final quota numbers after the capacity benchmark. `/detailed` has its own allowance since 2026-12-29 (§3 notes).
 4. ✅ *Decided 2026-12-29: Free keeps charts, with the watermark.* Whether watermarked charts on Free are worth the goodwill cost, versus not offering charts on Free at all.

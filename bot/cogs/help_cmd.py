@@ -55,7 +55,17 @@ Reports
   /report growth    Top/bottom 15 growth + full .csv file
   /report leaderboard  Ranked list (optional limit) + chart
   /report roadmap   One player's growth plan: gaps, what to do now, targets
-                    (private until you share it; needs detailed player stats)
+                    (private until you share it; uses /detailed data)
+
+Detailed player stats (power breakdowns of players and whole alliances)
+  /detailed help       How to upload one player or an alliance; the reports
+  /detailed import     Read Details screenshots: a .zip or one picture
+  /detailed player     One player's power by week, growth and rank
+  /detailed top        Top players in one category
+  /detailed growth     Who gained the most
+  /detailed trend      One category over time
+  /detailed alliances  Alliances side by side
+  /detailed rename     Correct a misread name (Administrator)
 
 Report scope (same server only — never cross-server)
   Every /report except roadmap requires **scope**:
@@ -115,13 +125,6 @@ class HelpCmd(commands.Cog):
     async def help_slash(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         text = await help_with_locks(interaction, HELP_TEXT, self.bot.tree.walk_commands())
-        # Only some servers have /detailed (bot/cogs/detailed.py).
-        detailed = self.bot.get_cog("Detailed")
-        if detailed and detailed.refusal(interaction.guild_id, interaction.user.id) is None:
-            text += (
-                "\n\nThis server also has **detailed player stats** (power breakdowns of "
-                "players and whole alliances): see `/detailed help`."
-            )
         text += (
             "\n\nTrivia questions marked \"via Open Trivia DB\" come from "
             "<https://opentdb.com>, edited and used under CC BY-SA 4.0 "

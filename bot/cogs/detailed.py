@@ -1,15 +1,15 @@
-"""Detailed player stats of whole alliances (/detailed), in listed servers only.
+"""Detailed player stats of whole alliances (/detailed), on the Command plan.
 
 Imports screenshots of players' Details panels, one alliance at a time: a zip
 of them, however it was made, or a single picture. Reports on them: total
 power, its five parts and kills, for the server's own alliance and rivals alike.
 
-The group is registered only in the servers of DETAILED_GUILD_IDS and in
-CONTROL_GUILD_ID (there for BOT_OWNER_IDS only), whatever their plan; see
-Detailed.refusal for turning that into a plan feature. In a listed server
-every member can use it, like /ingest, unless the server limits it in
-Discord's Integrations settings; only rename needs Administrator, like
-/admin rename-player. The data has its own tables (AllianceCapture,
+It needs Command even while TIERS_ENFORCED is off (ALWAYS_ENFORCED in
+bot/utils/tiers.py), and its screenshots have their own weekly allowance. Every
+member of such a server can use it, like /ingest, unless the server limits it
+in Discord's Integrations settings; only rename needs Administrator, like
+/admin rename-player. In CONTROL_GUILD_ID, also the public support server, it's
+for BOT_OWNER_IDS only. The data has its own tables (AllianceCapture,
 PlayerDetail, DetailedAlias), so it never mixes with WeeklyMetrics, and each server has its
 own.
 """
@@ -58,6 +58,7 @@ from bot.utils.names import applied_renames, match_names, suggested_names
 from bot.utils.parallel import KeyedLocks, for_each
 from bot.utils.parsing import chunk_fenced_md, parse_week_start
 from bot.utils.plausibility import continuity
+from bot.utils.tiers import requires_feature
 
 log = logging.getLogger(__name__)
 
@@ -74,8 +75,6 @@ SAME_PLAYER_TOLERANCE = 0.05
 NAME_HISTORY_WEEKS = 8
 MAX_LISTED = 15
 
-NOT_ENABLED_MESSAGE = "Detailed player stats aren't enabled in this server."
-
 HELP_TEXT = """\
 **Detailed player stats**
 Total power, its five parts (Structure, Tech, Troop, Hero, Mod Vehicle) and kills, read from \
@@ -89,7 +88,8 @@ alliance, and set `alliance`. Rival alliances work too.
 `alliance.png`). It gives the tag and member count, so you can leave `alliance` out.
 • Show the whole Details panel in each screenshot. Other file names don't matter.
 • Uploads for the same alliance and week add up; a player sent again is updated.
-• Up to 200 pictures per zip. A full alliance can be over the per-person upload limit; \
+• Up to 200 pictures per zip and 2,500 a week per server, separate from `/ingest`'s \
+weekly screenshots. A full alliance can be over the per-person upload limit; \
 members with Manage Server have a higher one.
 
 **Reports**
@@ -252,7 +252,7 @@ def _listed(title: str, items: Sequence[str]) -> list[str]:
 
 
 class Detailed(commands.Cog):
-    """Detailed player stats (listed servers only)."""
+    """Detailed player stats (Command plan)."""
 
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
@@ -277,30 +277,11 @@ class Detailed(commands.Cog):
         return False
 
     def refusal(self, guild_id: int | None, user_id: int) -> str | None:
-        """Why this person can't use /detailed here; None if they can.
-
-        The one place that decides which servers have the feature. To sell it
-        with the Command plan later: add a "detailed_stats" feature to
-        bot/utils/tiers.py (FEATURE_NAMES and FULL), check it here with
-        Tiers.check_feature for servers not on the list, and register the cog
-        globally in setup().
-        """
-        s = self.bot.settings
-        if guild_id in s.detailed_guild_ids:
-            return None  # who may use it there is Discord's permission setting
-        if guild_id == s.control_guild_id:
+        """Why this person can't use /detailed here whatever the plan; None if
+        they can. The plan itself is checked by requires_feature."""
+        if guild_id is not None and guild_id == self.bot.settings.control_guild_id:
             return None if is_operator(self.bot, user_id) else NOT_OPERATOR_MESSAGE
-        return NOT_ENABLED_MESSAGE
-
-    @commands.Cog.listener()
-    async def on_guild_join(self, guild: discord.Guild) -> None:
-        """A listed server the bot wasn't in at start-up gets the command now."""
-        if guild.id not in self.bot.settings.detailed_guild_ids:
-            return
-        try:
-            await self.bot.tree.sync(guild=guild)
-        except discord.HTTPException:
-            log.exception("Failed to register /detailed in guild %s", guild.id)
+        return None
 
     async def cog_app_command_error(
         self, interaction: discord.Interaction, error: app_commands.AppCommandError
@@ -323,6 +304,7 @@ class Detailed(commands.Cog):
             await interaction.response.send_message(text, ephemeral=True)
 
     @detailed.command(name="help", description="How to upload one player or a whole alliance, and what each report shows")
+    @requires_feature("detailed_stats")
     async def detailed_help(self, interaction: discord.Interaction) -> None:
         await interaction.response.send_message(HELP_TEXT, ephemeral=True)
 
@@ -334,6 +316,7 @@ class Detailed(commands.Cog):
         week="Week start YYYY-MM-DD / current / last",
         alliance="Alliance tag; needed unless the zip has a screenshot of the alliance named alliance",
     )
+    @requires_feature("detailed_stats")
     async def detailed_import(
         self,
         interaction: discord.Interaction,
@@ -367,12 +350,12 @@ class Detailed(commands.Cog):
         tiers = getattr(self.bot, "tiers", None)
         reserved = 0
         if tiers is not None:
-            reserved, used, limit = await tiers.reserve_ocr(guild_id, len(images))
+            reserved, used, limit = await tiers.reserve_ocr(guild_id, len(images), detailed=True)
             if reserved < len(images):
-                tiers.release_ocr(guild_id, reserved)
+                tiers.release_ocr(guild_id, reserved, detailed=True)
                 await interaction.followup.send(
                     f"This upload has {len(images)} image(s), but only {max(0, limit - used)} of "
-                    f"this server's {limit} weekly screenshots are left (resets Sunday 02:00 UTC). "
+                    f"this server's {limit:,} weekly `/detailed` screenshots are left (resets Sunday 02:00 UTC). "
                     "Nothing was imported.",
                     ephemeral=True,
                 )
@@ -387,7 +370,7 @@ class Detailed(commands.Cog):
             )
         finally:
             if tiers is not None:
-                tiers.release_ocr(guild_id, reserved)
+                tiers.release_ocr(guild_id, reserved, detailed=True)
         await ingest._send_long_followup(interaction, text, ephemeral=True)
 
     async def import_images(
@@ -469,6 +452,7 @@ class Detailed(commands.Cog):
                 started_at=started_at,
                 images=sent,
                 failed=failed_reads,
+                detailed=True,
             )
 
         # In the upload's order, whichever finished first: the later picture of a
@@ -582,6 +566,7 @@ class Detailed(commands.Cog):
         new_name="The correct name, exactly as in the game",
     )
     @app_commands.checks.has_permissions(administrator=True)
+    @requires_feature("detailed_stats")
     async def detailed_rename(
         self, interaction: discord.Interaction, alliance: str, old_name: str, new_name: str
     ) -> None:
@@ -694,6 +679,7 @@ class Detailed(commands.Cog):
 
     @detailed.command(name="alliances", description="Alliances side by side: averages, and the best in each category")
     @app_commands.describe(week="Week start YYYY-MM-DD / current / last (default: latest captured)")
+    @requires_feature("detailed_stats")
     async def detailed_alliances(
         self, interaction: discord.Interaction, week: str | None = None
     ) -> None:
@@ -713,6 +699,7 @@ class Detailed(commands.Cog):
         limit="How many players (default 25)",
     )
     @app_commands.choices(metric=METRIC_CHOICES)
+    @requires_feature("detailed_stats")
     async def detailed_top(
         self,
         interaction: discord.Interaction,
@@ -738,6 +725,7 @@ class Detailed(commands.Cog):
         weeks="How many weeks back (default 12)",
     )
     @app_commands.choices(metric=METRIC_CHOICES)
+    @requires_feature("detailed_stats")
     async def detailed_trend(
         self,
         interaction: discord.Interaction,
@@ -769,6 +757,7 @@ class Detailed(commands.Cog):
         limit="How many players (default 25)",
     )
     @app_commands.choices(metric=METRIC_CHOICES)
+    @requires_feature("detailed_stats")
     async def detailed_growth(
         self,
         interaction: discord.Interaction,
@@ -787,6 +776,7 @@ class Detailed(commands.Cog):
 
     @detailed.command(name="player", description="One player's power breakdown, growth and standing")
     @app_commands.describe(name="Player name", weeks="How many weeks back (default 26)")
+    @requires_feature("detailed_stats")
     async def detailed_player(
         self,
         interaction: discord.Interaction,
@@ -868,14 +858,4 @@ class Detailed(commands.Cog):
 
 
 async def setup(bot: commands.Bot) -> None:
-    s = bot.settings
-    guild_ids = set(s.detailed_guild_ids)
-    if s.bot_owner_ids and s.control_guild_id:
-        guild_ids.add(s.control_guild_id)
-    if not guild_ids:
-        log.info("DETAILED_GUILD_IDS is empty and there is no control server; /detailed is off")
-        return
-    # Registered per server, never globally (override: see bot/cogs/ops.py).
-    await bot.add_cog(
-        Detailed(bot), guilds=[discord.Object(id=i) for i in sorted(guild_ids)], override=True
-    )
+    await bot.add_cog(Detailed(bot))
