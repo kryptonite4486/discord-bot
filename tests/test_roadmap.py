@@ -148,7 +148,7 @@ class PlaybookTests(unittest.TestCase):
 
     def test_phases(self) -> None:
         cases = [(-15, None), (-14, "pre-season"), (-1, "pre-season"), (0, "opening"), (13, "opening"),
-                 (14, "middle"), (30, "middle"), (31, "closing"), (44, "closing"), (45, None)]
+                 (14, "middle"), (62, "middle"), (63, "closing"), (76, "closing"), (77, None)]
         for offset, phase in cases:
             season = playbook.season_on("everfrost", START.isoformat(), START + timedelta(days=offset))
             self.assertEqual(season.phase, phase, offset)
@@ -194,7 +194,7 @@ class PlaybookTests(unittest.TestCase):
                         self.assertTrue(a.private or not writer._BANNED.search(a.text), a.id)
 
     def test_saving_between_seasons_replaces_closing_the_hero_gap(self) -> None:
-        over = playbook.season_on("everfrost", START.isoformat(), START + timedelta(days=60))
+        over = playbook.season_on("everfrost", START.isoformat(), START + timedelta(days=80))
         ids = [a.id for a in playbook.advice_for({"hero_gap"}, over, drafts=True)]
         self.assertIn("break-hold", ids)
         self.assertNotIn("close-hero-gap", ids)
@@ -208,7 +208,7 @@ class PlaybookTests(unittest.TestCase):
         self.assertEqual(ids[0], "s2-hold")
         self.assertNotIn("close-hero-gap", ids)
         self.assertNotIn("raise-hq", ids)
-        over = playbook.season_on("everfrost", START.isoformat(), START + timedelta(days=60))
+        over = playbook.season_on("everfrost", START.isoformat(), START + timedelta(days=80))
         self.assertEqual(self._ids(gaps, over), self._ids(gaps, None))
 
     def test_faction_and_spend(self) -> None:
