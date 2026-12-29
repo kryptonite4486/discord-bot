@@ -111,6 +111,13 @@ class HelpCmd(commands.Cog):
     async def help_slash(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         text = await help_with_locks(interaction, HELP_TEXT, self.bot.tree.walk_commands())
+        # Only some servers have /detailed (bot/cogs/detailed.py).
+        detailed = self.bot.get_cog("Detailed")
+        if detailed and detailed.refusal(interaction.guild_id, interaction.user.id) is None:
+            text += (
+                "\n\nThis server also has **detailed player stats** (power breakdowns of "
+                "players and whole alliances): see `/detailed help`."
+            )
         text += (
             "\n\nTrivia questions marked \"via Open Trivia DB\" come from "
             "<https://opentdb.com>, edited and used under CC BY-SA 4.0 "

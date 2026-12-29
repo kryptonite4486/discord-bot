@@ -1,4 +1,4 @@
-"""Read the vm-bot's "detailed player stats" captures with the vision model.
+"""Read screenshots of detailed player stats with the vision model.
 
 Two screens: an alliance's summary (tag, name, leader, power, members) and one
 player's Details panel (total power, kills and the five parts of the power).
