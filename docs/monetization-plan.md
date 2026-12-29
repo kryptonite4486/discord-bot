@@ -9,7 +9,7 @@ The bot already keeps each server's data separate (`GuildId` + `ChannelId` on ev
 | Area | Current state | Why it matters for a paid product |
 |---|---|---|
 | Hosting | Docker on a home Mac Studio; OCR on local oMLX | Uptime depends on the Mac being awake and online. Paying customers expect more. |
-| OCR capacity | One queue for the whole bot, `OCR_MAX_CONCURRENCY=1` | OCR is the only real cost and the bottleneck. On reset day every alliance uploads at once. |
+| OCR capacity | One queue for the whole bot: `OCR_MAX_CONCURRENCY=2` uploads at once, `OCR_IMAGES_PER_UPLOAD=4` images each | OCR is the only real cost and the bottleneck. On reset day every alliance uploads at once. |
 | Operator commands | `/admin reload`, `/admin sync scope:all/global`, `/admin backup` only check **server** Administrator | Once the bot is public, any server admin can reload cogs, resync the whole bot, or fill your backup disk. |
 | Per-server settings | None; all settings are global env vars (the bot-wide auto-OCR channel was removed 2026-10-05) | Scheduled reports and role-based access will need per-server settings. |
 | Usage tracking | None | You can't enforce quotas or price on usage you don't measure. |

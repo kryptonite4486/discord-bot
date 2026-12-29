@@ -48,6 +48,7 @@ from bot.utils.archive import ArchiveError, ImageSource, extract_images_from_zip
 from bot.utils.backup import create_backup
 from bot.utils.guild import guild_id_from_interaction
 from bot.utils.names import applied_renames, match_names, suggested_names
+from bot.utils.parallel import KeyedLocks, for_each
 from bot.utils.parsing import chunk_fenced_md, parse_week_start
 from bot.utils.plausibility import continuity
 
@@ -187,6 +188,7 @@ class Detailed(commands.Cog):
 
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
+        self._save_locks = KeyedLocks()
 
     detailed = app_commands.Group(
         name="detailed",
@@ -278,7 +280,7 @@ class Detailed(commands.Cog):
             await interaction.response.send_message(too_big_message(archive), ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
-        # Shares /ingest's queue (one vision request at a time, bot-wide) and
+        # Shares /ingest's queue (a few uploads at a time, bot-wide) and
         # its progress, usage and long-reply helpers.
         if not await ensure_ocr_allowed(interaction, 1, start=False):
             return
@@ -361,6 +363,23 @@ class Detailed(commands.Cog):
         started_at: float | None = None
         sent = 0
         failed_reads = 0
+        outcomes: dict[int, tuple[str, PlayerDetails | Exception]] = {}
+
+        async def read_one(item: tuple[int, ImageSource]) -> None:
+            nonlocal sent, failed_reads
+            index, image = item
+            name = PurePosixPath(image.filename).name
+            if progress is not None:
+                await progress(index, len(members), name)
+            sent += 1
+            try:
+                outcomes[index] = name, await self._read(read_player, image, ingest._ocr)
+            except Exception as exc:
+                if not isinstance(exc, (VisionOCRError, DetailedReadError)):
+                    log.exception("Reading %s failed", image.filename)
+                failed_reads += 1
+                outcomes[index] = name, exc
+
         try:
             async with ingest.ocr_queue.slot(guild_id, priority=0, on_queued=on_queued):
                 started_at = time.monotonic()
@@ -378,20 +397,11 @@ class Detailed(commands.Cog):
                                 "option set to the tag."
                             )
                         batch.warnings.append(f"Alliance summary not read: {exc}")
-                for index, image in enumerate(members, start=1):
-                    name = PurePosixPath(image.filename).name
-                    if progress is not None:
-                        await progress(index, len(members), name)
-                    sent += 1
-                    try:
-                        batch.add(await self._read(read_player, image, ingest._ocr), name)
-                    except (VisionOCRError, DetailedReadError) as exc:
-                        failed_reads += 1
-                        batch.failed.append(f"`{name}`: {exc}")
-                    except Exception as exc:
-                        log.exception("Reading %s failed", image.filename)
-                        failed_reads += 1
-                        batch.failed.append(f"`{name}`: {exc}")
+                await for_each(
+                    enumerate(members, start=1),
+                    self.bot.settings.ocr_images_per_upload,
+                    read_one,
+                )
         finally:
             await ingest._record_usage(
                 guild_id,
@@ -401,10 +411,21 @@ class Detailed(commands.Cog):
                 failed=failed_reads,
             )
 
+        # In the zip's order, whichever finished first: the later picture of a
+        # member counts.
+        for _, (name, outcome) in sorted(outcomes.items()):
+            if isinstance(outcome, Exception):
+                batch.failed.append(f"`{name}`: {outcome}")
+            else:
+                batch.add(outcome, name)
+
         if not batch.players:
             return "\n".join(["No member could be read; nothing was saved.",
                               *_listed("**Not read:**", batch.failed)])
-        return await self._save(batch, summary, guild_id, week_start, notes)
+        # One at a time per server: overlapping imports of an alliance must
+        # each see the names the other stored.
+        async with self._save_locks(guild_id):
+            return await self._save(batch, summary, guild_id, week_start, notes)
 
     @staticmethod
     async def _read(reader: Callable[..., Any], image: ImageSource, ocr: Any) -> Any:

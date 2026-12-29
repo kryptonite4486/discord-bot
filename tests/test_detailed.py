@@ -195,6 +195,8 @@ class _Ingest:
 class ImportCase(DbCase):
     """From zip bytes to stored rows, with the model's replies keyed by file."""
 
+    per_upload = 1
+
     async def _import(self, replies: dict[str, dict | Exception], *, week=WEEK1, tag=None) -> str:
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
@@ -212,11 +214,35 @@ class ImportCase(DbCase):
             return [reply], json.dumps(reply)
 
         self.ingest = _Ingest()
-        bot = SimpleNamespace(db=self.db, settings=None)
+        bot = SimpleNamespace(
+            db=self.db, settings=SimpleNamespace(ocr_images_per_upload=self.per_upload)
+        )
         with patch.object(ocr, "request_rows", request):
             return await cog.Detailed(bot).import_images(
                 self.ingest, images, notes, "g", week, tag=tag
             )
+
+
+class ParallelImportTests(ImportCase):
+    per_upload = 4
+
+    async def test_all_saved_and_the_later_picture_of_a_member_counts(self) -> None:
+        others = {f"{i:03}_r1.jpg": {**GOOD, "player": f"Player{i}xyz"} for i in range(4, 40)}
+        text = await self._import({
+            "001_alliance.jpg": ALLIANCE,
+            "002_r5.jpg": {**GOOD, "kills": "111"},
+            "003_r5.jpg": {**GOOD, "kills": "222"},
+            **others,
+            "041_r1.jpg": VisionOCRError("down"),
+            "042_r1.jpg": VisionOCRError("down"),
+        })
+        rows = {r["player"]: r for r in await self.db.detailed_players("g")}
+        self.assertEqual(len(rows), 37)
+        self.assertEqual(rows["EnemyHelicopter"]["kills"], 222)
+        self.assertLess(text.index("041_r1"), text.index("042_r1"))
+        self.assertEqual(
+            (self.ingest.usage[0]["images"], self.ingest.usage[0]["failed"]), (41, 2)
+        )
 
 
 class ImportTests(ImportCase):
@@ -594,7 +620,7 @@ class CommandTests(DbCase):
             zf.writestr("002_r5.jpg", _jpg())
         settings = SimpleNamespace(
             ocr_vision_base_url="http://x/v1", ocr_vision_model="m", ocr_vision_api_key="",
-            ocr_vision_timeout=5, ocr_max_concurrency=1, default_week_start=None,
+            ocr_vision_timeout=5, ocr_max_concurrency=1, ocr_images_per_upload=1, default_week_start=None,
         )
         bot = SimpleNamespace(db=self.db, settings=settings)
         ingest = Ingest(bot)

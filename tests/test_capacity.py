@@ -241,7 +241,7 @@ class CapacityCommandTests(unittest.IsolatedAsyncioTestCase):
         cog.bot = SimpleNamespace(
             db=self.db,
             guilds=[SimpleNamespace(id=1, name="Alpha")],
-            settings=SimpleNamespace(ocr_max_concurrency=2),
+            settings=SimpleNamespace(ocr_max_concurrency=2, ocr_images_per_upload=1),
         )
         await Ops.capacity.callback(cog, interaction, **options)
         return sent[0]

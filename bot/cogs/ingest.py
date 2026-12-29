@@ -46,6 +46,7 @@ from bot.utils.names import (
 )
 from bot.utils.renames import RENAME_WEEKS, RenameCandidate, RenameSuggestion, detect_renames
 from bot.utils.tiers import ensure_channel, lowest_tier_with, requires_feature
+from bot.utils.parallel import KeyedLocks, for_each
 from bot.utils.plausibility import check_batch
 from bot.utils.parsing import (
     format_value,
@@ -234,10 +235,15 @@ class Ingest(commands.Cog):
             api_key=s.ocr_vision_api_key,
             timeout=s.ocr_vision_timeout,
         )
-        # Bot-wide OCR queue: every request (image, zip, batch) waits
-        # here, so the vision server only sees OCR_MAX_CONCURRENCY requests at
-        # a time. Servers take turns, one whole request each.
+        # Bot-wide OCR queue: every request (image, zip, batch) waits here.
+        # OCR_MAX_CONCURRENCY requests run at a time, each sending up to
+        # OCR_IMAGES_PER_UPLOAD images to the vision server at once. Servers
+        # take turns, one whole request each.
         self.ocr_queue = FairQueue(s.ocr_max_concurrency)
+        self._images_per_upload = s.ocr_images_per_upload
+        # Uploads into one channel can overlap. Matching names and saving them
+        # is one step per channel, so neither misses players the other adds.
+        self._save_locks = KeyedLocks()
 
     async def _default_week(
         self, week: str | None, guild_id: str, *, context: str = "ingest"
@@ -1171,6 +1177,29 @@ class Ingest(commands.Cog):
 
         # 1. OCR, holding a queue slot only for the vision model's work.
         read: list[tuple[int, ImageSource, OCRResult | Exception]] = []
+
+        async def read_one(item: tuple[int, ImageSource]) -> None:
+            index, image = item
+            if progress is not None:
+                await progress(index, len(images), image.filename)
+            try:
+                result = await self._ocr_attachment(image, kind, roster=roster)
+            except Exception as exc:
+                if isinstance(exc, VisionOCRError):
+                    log.error("OCR failed for %s: %s", image.filename, exc)
+                else:
+                    log.exception("OCR failed for %s", image.filename)
+                read.append((index, image, exc))
+                return
+            read.append((index, image, result))
+            log.info(
+                "OCR batch progress %d/%d file=%s rows=%d",
+                index,
+                len(images),
+                image.filename,
+                len(result.metrics),
+            )
+
         queued_at = time.monotonic()
         started_at: float | None = None
         try:
@@ -1178,26 +1207,9 @@ class Ingest(commands.Cog):
                 guild_id, priority=priority, on_queued=on_queued
             ):
                 started_at = time.monotonic()
-                for index, image in enumerate(images, start=1):
-                    if progress is not None:
-                        await progress(index, len(images), image.filename)
-                    try:
-                        result = await self._ocr_attachment(image, kind, roster=roster)
-                    except Exception as exc:
-                        if isinstance(exc, VisionOCRError):
-                            log.error("OCR failed for %s: %s", image.filename, exc)
-                        else:
-                            log.exception("OCR failed for %s", image.filename)
-                        read.append((index, image, exc))
-                        continue
-                    read.append((index, image, result))
-                    log.info(
-                        "OCR batch progress %d/%d file=%s rows=%d",
-                        index,
-                        len(images),
-                        image.filename,
-                        len(result.metrics),
-                    )
+                await for_each(
+                    enumerate(images, start=1), self._images_per_upload, read_one
+                )
         finally:
             await self._record_usage(
                 guild_id,
@@ -1206,6 +1218,31 @@ class Ingest(commands.Cog):
                 images=len(read),
                 failed=sum(1 for _, _, r in read if isinstance(r, Exception)),
             )
+
+        read.sort(key=lambda item: item[0])  # images finish in any order
+
+        async with self._save_locks(f"{guild_id}/{channel_id}"):
+            return await self._match_and_save(
+                read, kind, week_start, guild_id, channel_id,
+                notes=notes, truncated=truncated, uploader_id=uploader_id,
+            )
+
+    async def _match_and_save(
+        self,
+        read: Sequence[tuple[int, ImageSource, OCRResult | Exception]],
+        kind: str,
+        week_start: str,
+        guild_id: str,
+        channel_id: str,
+        *,
+        notes: Sequence[str],
+        truncated: str,
+        uploader_id: int | None,
+    ) -> str:
+        """Steps 2 and 3 of a batch: match its names, save it, and write the
+        summary. Hold the channel's save lock around it."""
+        engine_label = self._ocr.label
+        total = len(read)
 
         # 2. Match every read name in the batch at once.
         rows = [
@@ -1224,7 +1261,7 @@ class Ingest(commands.Cog):
 
         # 3. Check and save each image.
         header = [
-            f"**OCR batch** — {len(images)} image(s), engine `{engine_label}`, "
+            f"**OCR batch** — {total} image(s), engine `{engine_label}`, "
             f"`{kind}` → week `{week_start}`",
             "",
         ]
@@ -1241,7 +1278,7 @@ class Ingest(commands.Cog):
                 failed.append(image.filename)
                 per_file.append(f"• `{image.filename}` — ❌ **failed** ({engine_label})")
                 sections.append(
-                    f"### {index}/{len(images)} — `{image.filename}`\n"
+                    f"### {index}/{total} — `{image.filename}`\n"
                     f"**OCR failed** (`{engine_label}`): `{outcome}`"
                 )
                 continue
@@ -1254,7 +1291,7 @@ class Ingest(commands.Cog):
                 failed.append(image.filename)
                 per_file.append(f"• `{image.filename}` — ❌ **failed** (saving)")
                 sections.append(
-                    f"### {index}/{len(images)} — `{image.filename}`\n"
+                    f"### {index}/{total} — `{image.filename}`\n"
                     f"**Saving failed**: `{exc}`"
                 )
                 continue
@@ -1270,11 +1307,11 @@ class Ingest(commands.Cog):
             per_file.append(
                 f"• `{image.filename}` — {status}" + "".join(f"\n  {a}" for a in alerts)
             )
-            sections.append(f"### {index}/{len(images)} — `{image.filename}`\n{detail}")
+            sections.append(f"### {index}/{total} — `{image.filename}`\n{detail}")
 
         summary_line = (
             f"Batch complete: **{total_rows}** metric row(s) across "
-            f"**{len(players)}** player name(s) from **{len(images)}** image(s) — "
+            f"**{len(players)}** player name(s) from **{total}** image(s) — "
             f"✅ {saved} saved · ⚠️ {empty} no players found · ❌ {len(failed)} failed."
         )
         retry_lines = []
