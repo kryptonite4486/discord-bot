@@ -101,10 +101,14 @@ def format_premium(
         "Manual entry, `/ingest image`, `/ingest text`, the weekly, versus, tech "
         "and leaderboard reports, and the mix-up flags are free on every plan."
     )
+    lines.append(
+        "* `/report roadmap` also needs detailed player stats, which we switch on per "
+        "server. Ask us first."
+    )
     if not enforced:
         lines.append(
-            "\n_Plan limits aren't switched on yet, so everything currently works "
-            "on every server._"
+            "\n_Plan limits aren't switched on yet, so everything except roadmaps "
+            "currently works on every server._"
         )
     support = f"[support server](<{support_url}>) or " if support_url else ""
     if on_sale:
@@ -153,6 +157,7 @@ FEATURE_LABELS = {
     "clean_charts": "Unwatermarked charts",
     "export": "CSV/JSON export",
     "cross_server_trivia": "Cross-server trivia",
+    "roadmaps": "Player roadmaps*",
 }
 assert set(FEATURE_LABELS) == set(FEATURE_NAMES), "label every gated feature"
 assert all(len(label) <= LABEL_WIDTH for label in FEATURE_LABELS.values()), "labels must fit"

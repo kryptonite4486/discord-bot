@@ -1,22 +1,25 @@
 """🔒 marks in /help for commands the server's plan doesn't include.
 
 Which commands are gated comes from their requires_feature checks, so a
-newly gated command is marked without touching this module. Nothing is
-marked while tiers aren't enforced: every command still works then, and
-pointing at plans nobody needs yet would only confuse.
+newly gated command is marked without touching this module. While tiers
+aren't enforced only the ALWAYS_ENFORCED features are marked: every other
+command still works then, and pointing at plans nobody needs yet would only
+confuse.
 """
 
 from __future__ import annotations
 
-from bot.utils.tiers import TierPolicy, command_features, lowest_tier_with
+from bot.utils.tiers import ALWAYS_ENFORCED, TierPolicy, command_features, lowest_tier_with
 
 
-def locked_commands(commands, policy: TierPolicy) -> dict[str, TierPolicy]:
+def locked_commands(
+    commands, policy: TierPolicy, *, enforced: bool = True
+) -> dict[str, TierPolicy]:
     """{qualified name: cheapest tier unlocking it} for commands ``policy`` lacks."""
     return {
         name: lowest_tier_with(feature)
         for name, feature in command_features(commands).items()
-        if not policy.allows(feature)
+        if not policy.allows(feature) and (enforced or feature in ALWAYS_ENFORCED)
     }
 
 
@@ -40,10 +43,10 @@ def mark_locked(text: str, locked: dict[str, TierPolicy]) -> str:
 async def help_with_locks(interaction, text: str, commands) -> str:
     """``text`` with 🔒 marks and a /premium footer, if anything is locked."""
     tiers = getattr(interaction.client, "tiers", None)
-    if tiers is None or not tiers.enforced or interaction.guild_id is None:
+    if tiers is None or interaction.guild_id is None:
         return text
     status = await tiers.status(str(interaction.guild_id))
-    locked = locked_commands(commands, status.policy)
+    locked = locked_commands(commands, status.policy, enforced=tiers.enforced)
     if not locked:
         return text
     footer = (

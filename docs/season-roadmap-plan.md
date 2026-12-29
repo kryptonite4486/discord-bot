@@ -1,6 +1,23 @@
 # Plan: season-aware player roadmaps
 
-Status: **design draft, 2026-12-28. Nothing here is built.**
+Status: **built and released 2026-12-29 as `/report roadmap`** (phases 1 to 4 of
+the build order, with Everfrost as the only season). The design below is kept as
+written; where the build differs, this list wins:
+
+- **Command:** `/report roadmap`, not `/detailed roadmap`. Command plan only,
+  enforced even while `TIERS_ENFORCED` is off. The server also needs `/detailed`.
+- **Setup:** `season` and `season_start` options on `/setup`, not a new command.
+  The stats channel, arena channel and home alliance settings weren't needed: the
+  channel holding most of the player's alliance is used, and any captured player
+  can have a roadmap.
+- **Biggest gap** is the one worth most power, not the largest percentage.
+- **Targets** use the 20 accounts above in the alliance, then the next 20. Each
+  stage asks for 3% to 12% more, because the best accounts are far apart.
+- **Lookalike names** (KryOGeN, Kry0GEN) are left out of arena comparisons.
+- **Season advice** is also the first finding, so the model can pick it.
+- **Model picks** only guide the summary and are logged beside the default order.
+- **Season length** (45 days) is unconfirmed, and so is the high-spend advice.
+- **Not built:** the Dinosaur Origin playbook, `/ops playbooks`, saved profiles.
 
 Goal: `/detailed roadmap` gives one player a growth plan that fits their
 account, their server's current season and how much they spend, using reviewed
@@ -26,7 +43,7 @@ reviewed game knowledge.
 | 1 | Growth means **permanent power**: Structure + Tech + Hero + Mod Vehicle | Troops are lost in events and rebuilt quickly, so total power misleads |
 | 2 | Tech donations, Versus and kills are **activity signals**, never growth targets | Donations don't add power. `TechContribution` is not the `Tech` power component |
 | 3 | Near a season start, hold hero resources for a matching season hero | Taking a new hero to 4 stars costs 475 fragments; one hero's fifth star costs 500 [1] |
-| 4 | **Code decides, the model only writes** | In a trial, local models copied figures correctly but added weak advice |
+| 4 | **Code calculates and sets the rules. The model may choose which findings to lead with, and writes the summary** | Code is exact and repeatable. In a trial, local models copied figures correctly but added weak advice, and missed anything not stated in their facts |
 | 5 | Playbooks are keyed by season **name**, not number | Lost Divine Realm is Season 6 on early states and Season 5 on newer ones [2] |
 | 6 | Guide sites are never read when a command runs | Sites conflict, change and disappear. A person approves every fact |
 | 7 | Spend is supplied by the player, never guessed | Power and Versus don't reveal it, and guessing is intrusive |
@@ -37,8 +54,9 @@ reviewed game knowledge.
 Server settings ----> season + phase --+
 PlayerDetail ---------> gaps, ranks ---+--> rules --> plan --> card + charts
 WeeklyMetrics --------> activity ------+     ^          |
-Command options ------> faction, spend +     |          +--> model writes a summary
-Playbooks (reviewed facts and advice) -------+               (optional, checked)
+Command options ------> faction, spend +     |          +--> model picks the lead findings
+Playbooks (reviewed facts and advice) -------+               and writes a summary
+                                                             (optional, checked)
 ```
 
 ## Server setup
@@ -179,6 +197,26 @@ All in Python, with no Discord or database code, so they can be tested alone.
    else stood still. No dates until permanent growth can be measured.
 7. **Season pass:** apply the playbook's advice for the phase, spend and gaps.
    **Season advice overrides gap advice when they conflict.**
+8. **Findings:** every rule that fires produces a finding, in a default order.
+   See below.
+
+### Findings
+
+A finding is one calculated fact with a fixed meaning. The rules produce more
+of them than a card needs, so that choosing between them is worthwhile.
+
+| Field | Example (made up) |
+|---|---|
+| `id` | `arena_low` |
+| `text` | "Arena power is 12.0M; players with similar hero power have a median of 18.0M." |
+| `meaning` | "The main squad may be underfunded: investment is spread over too many heroes." |
+| `advice` | Ids of the playbook advice it allows |
+| `audience` | `player` or `leader` |
+| `rank` | Its place in the default order |
+
+Sources of findings: component gaps, arena against similar hero power, HQ
+against the alliance, trends, and anything unusual, such as history that starts
+late. When a person spots something the rules missed, add it as a new rule.
 
 ### Spend
 
@@ -206,19 +244,57 @@ describes trade-offs and never tells anyone to spend money.
   member of a listed server can use `/detailed`, so this check is essential.
 - Roadmaps are only for players in the home alliance.
 
-## Model summary (optional)
+## Model step (optional)
 
-- Two to four sentences from oMLX, from facts the rules already produced.
-- New settings, separate from OCR: `ROADMAP_LLM_ENABLED` (default off) and
-  `ROADMAP_LLM_MODEL`. Start with the installed `Qwen3.8-27B-MLX-4bit`, which
-  took 16-34 s for a full-length message in the trial. Candidates to compare:
-  the 8-bit version, and Qwen4-35B-A3B (needs oMLX 0.8.5 or later).
-- Goes through the existing fair queue, because parallel requests have made oMLX
-  fail before.
-- **Leader-only data is never sent** when writing the player version.
-- **Checked before use:** every number must be in the facts, and length and
-  banned topics are enforced. Retry once, then use the standard summary.
+The model does two things, both from findings the rules already produced:
+
+1. **Picks** the two or three findings that matter most for this player, by id.
+2. **Writes** two to four sentences that connect them.
+
+It never calculates, queries the database or adds advice. It isn't given raw
+player rows: it would have to do sums in text over about 1,000 players, and its
+mistakes would look convincing.
+
+- **Firm rules stay in code** and apply before the model sees anything: no troop
+  power, season advice first, and **leader-only findings are never sent** when
+  writing the player version.
+- **Reply format:** JSON with `picks` (finding ids) and `summary`.
+- **Checked before use:** every id must exist, every number must be in the
+  findings or allowed advice that were sent, and length and banned topics are
+  enforced. Accept JSON inside a code fence. Retry once, then use the default
+  order and the standard summary.
+- **What the checks can't catch:** advice in words that no finding supports, or a
+  real number attached to the wrong thing. Both happened in the trial below. Only
+  reading the output shows them, so the choice of model matters.
 - The command must work fully with the model off or oMLX down.
+- Goes through the existing fair queue, so it waits its turn behind screenshots.
+
+### Choosing the model
+
+- New settings, separate from OCR: `ROADMAP_LLM_ENABLED` (default off) and
+  `ROADMAP_LLM_MODEL`. The OCR model was chosen for stable name reading, which
+  says nothing about its writing.
+- `Qwen3.8-27B-MLX-4bit` did best in the first trial (16-34 s for a full-length
+  message) but was deleted on 2026-12-28 and would need downloading again.
+- **Second trial, 2026-12-29:** one player, player-visible findings only, three
+  runs per task on oMLX 0.8.9. Times exclude loading the model.
+
+  | | Qwen2.5-VL-7B-4bit (OCR model) | Qwen4-35B-A3B-6bit | Qwen4, thinking on |
+  |---|---|---|---|
+  | Picks and summary | 0.7-0.9 s | 1.1-1.4 s | 3.8-5.9 s |
+  | Full plan | 6.8-8.3 s | 4.9-5.9 s | 8.0-13.1 s |
+  | Put the season first | 0 of 3 | 3 of 3 | 3 of 3 |
+  | Unsupported advice | Yes, such as "arena mods" | None found | None found |
+
+  **Qwen4 6-bit with thinking off is the leading candidate.** The OCR model isn't
+  suitable for this. All three Qwen4 runs picked the same three findings, which
+  were also the first three in the default order, so its picks haven't yet been
+  shown to beat the rules. Test players whose default order is wrong.
+- Log the model's picks beside the default order on the same players first. **Use
+  its picks only if they are clearly better**; otherwise it only writes, or the
+  standard summary is enough.
+- Score on: wrong numbers, unsupported advice, leaked leader notes, choice of
+  findings, readability and time.
 
 ## Privacy
 
@@ -248,7 +324,7 @@ Each phase is usable by itself.
 | 1. Rules and card | Gaps, stages, card and charts, permanent advice | Results for the five December players match the agreed roadmaps, or differences are explained |
 | 2. Seasons | `/setup-season`, phases, Everfrost, Dinosaur Origin and permanent playbooks | Two servers on different seasons get different, correct advice |
 | 3. Sharing and leader notes | Buttons and permission checks | A member without Manage Server can't reach activity notes |
-| 4. Model summary | oMLX text with checks and fallback | No invented number or leaked activity note across a test set |
+| 4. Model step | oMLX picks and summary, with checks and fallback | No invented number, unsupported advice or leaked activity note across a test set, and picks compared with the default order |
 | 5. Later | Saved profiles, hero and gear screenshots, source-change alerts, alliance-wide roadmap | Separate designs |
 
 Tests use made-up players, not real members' stats. Phase boundaries need tests

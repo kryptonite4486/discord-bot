@@ -24,7 +24,10 @@ from bot.utils.channel_rules import channel_rule, interaction_channel_ids  # noq
 from bot.utils.report_channel import ReportChannelUnavailable, send_to_report_channel  # noqa: E402
 
 TRIVIA, DATA = "500", "600"
-UNSET = {"trivia_channel_id": None, "report_channel_id": None, "default_week": None}
+UNSET = {
+    "trivia_channel_id": None, "report_channel_id": None, "default_week": None,
+    "season": None, "season_start": None,
+}
 
 
 class ChannelRuleTests(unittest.TestCase):
@@ -180,7 +183,7 @@ class ReportChannelAndWeekStorageTests(_DbCase):
             await db.set_report_channel("1", None)
             self.assertEqual(
                 await db.guild_settings("1"),
-                {"trivia_channel_id": TRIVIA, "report_channel_id": None, "default_week": "last"},
+                {**UNSET, "trivia_channel_id": TRIVIA, "default_week": "last"},
             )
             with self.assertRaises(ValueError):
                 await db.set_default_week("1", "2026-01-04")

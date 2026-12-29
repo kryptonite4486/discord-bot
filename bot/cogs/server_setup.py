@@ -7,6 +7,8 @@
   notices (see bot/utils/report_channel.py).
 - Default week: the week /add, /ingest and /report week use when none is
   given, either the current week or last week.
+- Season and its start date: which season advice /report roadmap gives. States
+  start seasons on different days and nothing the bot reads says when.
 
 With no options, /setup shows the current settings.
 """
@@ -14,11 +16,14 @@ With no options, /setup shows the current settings.
 from __future__ import annotations
 
 import logging
+from datetime import date
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+from bot.roadmap import playbook
+from bot.utils.gametime import game_today
 from bot.utils.guild import guild_id_from_interaction
 from bot.utils.report_channel import missing_permissions, permission_names
 
@@ -35,6 +40,10 @@ DEFAULT_WEEK_CHOICES = [
     app_commands.Choice(name="Current week", value="current"),
     app_commands.Choice(name="Last week", value="last"),
     app_commands.Choice(name="Bot default", value="default"),
+]
+SEASON_CHOICES = [
+    *(app_commands.Choice(name=name, value=key) for key, name in playbook.seasons().items()),
+    app_commands.Choice(name="None", value="none"),
 ]
 _WEEK_LABELS = {"current": "the current week", "last": "last week"}
 
@@ -79,7 +88,34 @@ def describe_settings(settings: dict, bot_default_week: str | None = None) -> st
         "a `week`. Choose last week if your members post stats after the "
         "weekly reset."
     )
-    return f"**Server setup**\n{trivia}\n{report}\n{week}\n\n{HIDE_COMMANDS_TIP}"
+    season = playbook.season_on(settings.get("season"), settings.get("season_start"), game_today())
+    if season is not None:
+        season_line = f"• Season: {season.describe()}. `/report roadmap` gives advice for it."
+    else:
+        season_line = (
+            "• Season: not set, so `/report roadmap` gives no season advice. Set "
+            "`season` and `season_start` (the day your state's season starts)."
+        )
+    return f"**Server setup**\n{trivia}\n{report}\n{week}\n{season_line}\n\n{HIDE_COMMANDS_TIP}"
+
+
+def _apply_season(new: dict, season: str | None, start: str | None) -> str | None:
+    """Put the season options into ``new``; returns what's wrong with them, if anything."""
+    if season == "none":
+        new["season"] = new["season_start"] = None
+        return "Pick a season to set `season_start`." if start else None
+    if start is not None:
+        try:
+            new["season_start"] = date.fromisoformat(start.strip()).isoformat()
+        except ValueError:
+            return "`season_start` must be a date like `2027-01-04`."
+    if season is not None:
+        if season != new["season"] and start is None:
+            return "Give `season_start` too: the day that season starts in your state (YYYY-MM-DD)."
+        new["season"] = season
+    if start is not None and not new["season"]:
+        return "Give `season` too, so the bot knows which season starts then."
+    return None
 
 
 class ServerSetup(commands.Cog):
@@ -90,7 +126,7 @@ class ServerSetup(commands.Cog):
 
     @app_commands.command(
         name="setup",
-        description="Server options: trivia channel, report channel, default week (Manage Server)",
+        description="Server options: trivia and report channels, default week, season (Manage Server)",
     )
     @app_commands.describe(
         trivia_channel="The only channel trivia runs in; data can't be added there",
@@ -98,8 +134,10 @@ class ServerSetup(commands.Cog):
         report_channel="Where the bot posts notices for this server, such as gifted plans",
         clear_report_channel="Remove the report channel, so the bot never posts on its own",
         default_week="Week used by /add, /ingest and /report week when none is given",
+        season="Your state's current or next season, for /report roadmap",
+        season_start="The day that season starts in your state, YYYY-MM-DD",
     )
-    @app_commands.choices(default_week=DEFAULT_WEEK_CHOICES)
+    @app_commands.choices(default_week=DEFAULT_WEEK_CHOICES, season=SEASON_CHOICES)
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.checks.has_permissions(manage_guild=True)
     async def setup_command(
@@ -110,6 +148,8 @@ class ServerSetup(commands.Cog):
         report_channel: discord.TextChannel | None = None,
         clear_report_channel: bool = False,
         default_week: app_commands.Choice[str] | None = None,
+        season: app_commands.Choice[str] | None = None,
+        season_start: str | None = None,
     ) -> None:
         guild_id = guild_id_from_interaction(interaction)
         for name, chosen, clear in (
@@ -147,10 +187,16 @@ class ServerSetup(commands.Cog):
         if default_week is not None:
             new["default_week"] = None if default_week.value == "default" else default_week.value
 
+        if problem := _apply_season(new, season.value if season else None, season_start):
+            await interaction.response.send_message(problem, ephemeral=True)
+            return
+
         setters = {
             "trivia_channel_id": db.set_trivia_channel,
             "report_channel_id": db.set_report_channel,
             "default_week": db.set_default_week,
+            "season": db.set_season,
+            "season_start": db.set_season_start,
         }
         for key, setter in setters.items():
             if new[key] != current[key]:

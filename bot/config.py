@@ -132,6 +132,10 @@ class Settings:
     heartbeat_url: str | None = None
     # Second folder that gets a copy of each daily backup (iCloud, Dropbox, NAS).
     offsite_backup_dir: Path | None = None
+    # A local model for /report roadmap's summary, on the same server as the
+    # OCR model. Off: the standard summary (bot/roadmap/writer.py).
+    roadmap_llm_enabled: bool = False
+    roadmap_llm_model: str = ""
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -205,6 +209,8 @@ class Settings:
                 if os.getenv("OFFSITE_BACKUP_DIR", "").strip()
                 else None
             ),
+            roadmap_llm_enabled=_env_bool("ROADMAP_LLM_ENABLED", False),
+            roadmap_llm_model=os.getenv("ROADMAP_LLM_MODEL", "").strip(),
         )
 
 

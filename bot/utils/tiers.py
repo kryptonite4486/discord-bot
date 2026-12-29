@@ -37,7 +37,11 @@ FEATURE_NAMES = {
     "clean_charts": "charts without the Free-plan watermark",
     "export": "CSV and JSON exports (`/data export`)",
     "cross_server_trivia": "cross-server trivia matches",
+    "roadmaps": "player roadmaps (`/report roadmap`)",
 }
+
+# Features that need their plan even while TIERS_ENFORCED is off.
+ALWAYS_ENFORCED = frozenset({"roadmaps"})
 
 
 @dataclass(frozen=True)
@@ -84,7 +88,7 @@ FULL = TierPolicy(
     2,
     ocr_images_per_week=1000,
     max_channels=None,
-    features=MID.features | {"multi_channel_reports", "cross_server_trivia"},
+    features=MID.features | {"multi_channel_reports", "cross_server_trivia", "roadmaps"},
     queue_priority=2,
 )
 TIERS = {t.key: t for t in (FREE, MID, FULL)}
@@ -240,11 +244,12 @@ class Tiers:
         return status
 
     async def check_feature(self, guild_id: str, feature: str) -> tuple[bool, TierStatus]:
-        """(allowed, status). Not enforced: always allowed, but logged."""
+        """(allowed, status). Not enforced: allowed but logged, except for
+        the ALWAYS_ENFORCED features."""
         status = await self.status(guild_id)
         if status.policy.allows(feature):
             return True, status
-        if not self.enforced:
+        if not self.enforced and feature not in ALWAYS_ENFORCED:
             log.info(
                 "Tier check (not enforced): guild %s on %s would need %s for %s",
                 guild_id,
