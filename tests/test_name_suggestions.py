@@ -238,7 +238,7 @@ def _cog(db: Database) -> Ingest:
         ocr_vision_model="m",
         ocr_vision_api_key="",
         ocr_vision_timeout=5.0,
-        ocr_max_concurrency=1,
+        ocr_max_concurrency=1, ocr_images_per_upload=1,
     )
     return Ingest(SimpleNamespace(settings=settings, db=db))  # type: ignore[arg-type]
 

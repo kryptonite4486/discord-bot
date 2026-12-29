@@ -122,13 +122,13 @@ class ChatCompletionsTests(unittest.TestCase):
                     self.assertNotIsInstance(ctx.exception, vision.VisionTransientError)
 
 
-def _cog(max_concurrency: int = 1) -> Ingest:
+def _cog(max_concurrency: int = 1, per_upload: int = 1) -> Ingest:
     settings = SimpleNamespace(
         ocr_vision_base_url="http://x/v1",
         ocr_vision_model="m",
         ocr_vision_api_key="",
         ocr_vision_timeout=5.0,
-        ocr_max_concurrency=max_concurrency,
+        ocr_max_concurrency=max_concurrency, ocr_images_per_upload=per_upload,
     )
     usage: list[tuple[str, str, dict]] = []
 
@@ -285,6 +285,79 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
         self.assertEqual(peak, 2)
+
+    async def test_two_uploads_of_four_images_run_together(self) -> None:
+        cog = _cog(max_concurrency=2, per_upload=4)
+        running: dict[str, int] = {}
+        peaks: dict[str, int] = {}
+        peak = 0
+
+        async def fake_process(image, *args):
+            nonlocal peak
+            upload = image.filename[0]
+            running[upload] = running.get(upload, 0) + 1
+            peaks[upload] = max(peaks.get(upload, 0), running[upload])
+            peak = max(peak, sum(running.values()))
+            await asyncio.sleep(0.01)
+            running[upload] -= 1
+            return "detail", 1, {"P"}, []
+
+        with _fake_pipeline(cog, fake_process):
+            await asyncio.gather(
+                *(
+                    cog._process_attachments(_images(p, 9), "kills", "w", "g", "c")
+                    for p in "abc"
+                )
+            )
+        self.assertEqual(peaks, {"a": 4, "b": 4, "c": 4})
+        self.assertEqual(peak, 8)
+        self.assertEqual(sum(a["ocr_images"] for _, _, a in cog.bot.db.usage), 27)
+
+    async def test_images_are_saved_and_listed_in_upload_order(self) -> None:
+        cog = _cog(per_upload=4)
+
+        async def fake_process(image, *args):
+            # The first image is the slowest; the third fails.
+            await asyncio.sleep(0.03 if image.filename == "a0.png" else 0)
+            if image.filename == "a2.png":
+                raise vision.VisionReplyError("bad reply")
+            return f"detail {image.filename}", 1, {"P"}, []
+
+        with _fake_pipeline(cog, fake_process):
+            summary = await cog._process_attachments(_images("a", 5), "kills", "w", "g", "c")
+        headings = [line for line in summary.splitlines() if line.startswith("### ")]
+        self.assertEqual(headings, [f"### {i + 1}/5 — `a{i}.png`" for i in range(5)])
+        self.assertIn("✅ 4 saved · ⚠️ 0 no players found · ❌ 1 failed", summary)
+
+    async def test_overlapping_uploads_match_and_save_one_at_a_time(self) -> None:
+        cog = _cog(max_concurrency=2, per_upload=4)
+        saving: dict[str, int] = {}
+        peaks: dict[str, int] = {}
+
+        async def match_and_save(read, kind, week, guild, channel, **kwargs):
+            saving[channel] = saving.get(channel, 0) + 1
+            peaks[channel] = max(peaks.get(channel, 0), saving[channel])
+            peaks["all"] = max(peaks.get("all", 0), sum(saving.values()))
+            await asyncio.sleep(0.01)
+            saving[channel] -= 1
+            return "done"
+
+        async def fake_process(*args):
+            return "detail", 1, {"P"}, []
+
+        for channels in (("c", "c"), ("d", "e")):
+            peaks["all"] = 0
+            with _fake_pipeline(cog, fake_process), patch.object(
+                cog, "_match_and_save", side_effect=match_and_save
+            ):
+                await asyncio.gather(
+                    *(
+                        cog._process_attachments(_images(f"x{i}", 1), "kills", "w", "g", c)
+                        for i, c in enumerate(channels)
+                    )
+                )
+            # Same channel: one after the other. Different channels: together.
+            self.assertEqual(peaks["all"], len(set(channels)))
 
     async def test_summary_separates_saved_empty_and_failed(self) -> None:
         cog = _cog()

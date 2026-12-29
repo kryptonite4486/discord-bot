@@ -9,7 +9,9 @@ How the estimate works:
   image is slot time per image (retries and failed images included).
 - One slot is busy at most 86,400 seconds a day. The fair queue runs
   ``OCR_MAX_CONCURRENCY`` slots, so the bot's daily capacity is
-  ``slots * 86,400 / seconds_per_image`` images. Only part of a day is
+  ``slots * 86,400 / seconds_per_image`` images. Slots share one GPU, so
+  seconds per image rises when they are all busy: measured on days when
+  uploads rarely overlap, the estimate is too high. Only part of a day is
   usable in practice (uploads bunch up after the reset, and the Mac does
   other work), so the estimate is scaled by a target utilization.
 - Demand is not spread evenly over the week. The peak-day share is the

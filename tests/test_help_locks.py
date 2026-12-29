@@ -30,7 +30,7 @@ ALLIANCE_ONLY = {
 def _commands():
     bot = SimpleNamespace(settings=SimpleNamespace(
         ocr_vision_base_url="http://x/v1", ocr_vision_model="m", ocr_vision_api_key="",
-        ocr_vision_timeout=5.0, ocr_max_concurrency=1,
+        ocr_vision_timeout=5.0, ocr_max_concurrency=1, ocr_images_per_upload=1,
     ))
     return [
         cmd

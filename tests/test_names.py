@@ -350,7 +350,7 @@ def _cog(db: Database, tiers: Tiers | None = None) -> Ingest:
         ocr_vision_model="m",
         ocr_vision_api_key="",
         ocr_vision_timeout=5.0,
-        ocr_max_concurrency=1,
+        ocr_max_concurrency=1, ocr_images_per_upload=1,
     )
     bot = SimpleNamespace(settings=settings, db=db)
     if tiers is not None:
