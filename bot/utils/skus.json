@@ -63,6 +63,13 @@
       "description": "For alliances that track everything: 1,000 screenshots a week, detailed stats for whole alliances, and unlimited channels and history.",
       "benefits": [
         {
+          "emoji": "🔬",
+          "name": "Detailed player stats and roadmaps",
+          "description": "Power breakdowns of whole alliances, rivals too, with 2,500 extra screenshots a week just for them, plus growth roadmaps for players.",
+          "limits": {"detailed_images_per_week": 2500},
+          "features": ["detailed_stats", "roadmaps"]
+        },
+        {
           "emoji": "📸",
           "name": "1,000 screenshots a week",
           "description": "A fair-use limit of 1,000 screenshots a week, with zip and bulk uploads and the highest priority in the reading queue.",
@@ -88,15 +95,8 @@
           "features": ["advanced_reports", "clean_charts", "name_tools", "export"]
         },
         {
-          "emoji": "🔬",
-          "name": "Detailed player stats and roadmaps",
-          "description": "Power breakdowns of whole alliances, rivals too, with 2,500 extra screenshots a week just for them, plus growth roadmaps for players.",
-          "limits": {"detailed_images_per_week": 2500},
-          "features": ["detailed_stats", "roadmaps"]
-        },
-        {
           "emoji": "⚔️",
-          "name": "Cross-server trivia, 5,000+ questions",
+          "name": "Cross-server trivia & 5,000+ questions",
           "description": "Challenge other servers to trivia matches, with the extended question bank from Open Trivia DB.",
           "features": ["cross_server_trivia"]
         }
