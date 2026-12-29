@@ -6,7 +6,7 @@ Every change to the bot goes through a second Discord application,
 | Step | Where | Command |
 |---|---|---|
 | **Build** | A branch in its own worktree | Commit there, with `master` merged in |
-| **Test** | The testing bot | `scripts/release.sh test`, try it in #bot-testing, then `scripts/release.sh pass "what was tested"` |
+| **Test** | The testing bot | `scripts/release.sh test`, try it in #test-bot-testing, then `scripts/release.sh pass "what was tested"` |
 | **Promote** | Production | `scripts/release.sh promote` |
 
 Run the commands from the branch's worktree.

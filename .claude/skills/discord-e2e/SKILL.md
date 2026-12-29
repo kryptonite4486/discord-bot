@@ -26,13 +26,18 @@ sent **as them**, so these rules are not optional.
 
 ## Where
 
-- Server: **LastZ Bot Control Server** (`1556779779280347236`)
-- Test channel: **#bot-testing**, `https://discord.com/channels/1556779779280347236/1556864301262831666`
+- Server: **LastZ Assistant Support Server** (`1556779779280347236`)
+- Test channel: **#test-bot-testing**, `https://discord.com/channels/1556779779280347236/1587555403179491451`
 - Test the **testing bot**, **LastZ Assistant - Testing** (application ID
   `1587522132349554690`). Production, **LastZ Assistant** (user ID
   `1554267047918047252`), is in the same server with the same commands, so check
   the bot's name on every command and @mention. Test production only if the user
   asks for that by name.
+- The testing bot can't see production's channels, **#prod-bot-testing** and
+  **#prod-discord-bot-ops**, and production can't see **#test-bot-testing** or
+  **#test-discord-bot-ops**. If the user asks for a production test, use
+  **#prod-bot-testing**,
+  `https://discord.com/channels/1556779779280347236/1556864301262831666`.
 - `/ops` commands only exist in this server.
 
 ## Setup each run
@@ -66,7 +71,7 @@ sent **as them**, so these rules are not optional.
   defaults.
 - **Coordinates:** take a screenshot before clicking and use what it shows;
   the layout changes with the pane's width. Clicking the message box by
-  `find("Message #bot-testing")` ref is more reliable than coordinates.
+  `find("Message #test-bot-testing")` ref is more reliable than coordinates.
 - **Check input landed:** if a typed command doesn't show the command list,
   check with `javascript_tool`:
   `document.querySelector('[role="textbox"]').innerText` and whether it's
@@ -143,9 +148,9 @@ Run the ones the user asks for; "all" means this list in order.
      then "No images received… 1 message(s) were ignored…".
    - Logs: `Batch ignored a message without a bot mention`.
 4. **Operator views:** `/ops queue` shows "0/1 slot(s) busy"; `/ops usage`
-   lists LastZ Bot Control Server after test 2.
+   lists LastZ Assistant Support Server after test 2.
 5. **Cleanup (always):** `/data delete` (default scope: this channel). Check
-   the confirmation names #bot-testing and only the test rows, then click
+   the confirmation names #test-bot-testing and only the test rows, then click
    **Delete permanently**. Logs: `Database backup written` then
    `/data delete by …`. DB: no rows left for the control server, and the other
    servers' row counts unchanged.
