@@ -493,6 +493,10 @@ The check sees only names, types and published state; price, description and ben
 
 **Selling.** `BILLING_ENABLED=true` adds Discord's subscribe buttons to `/premium` (plans above the server's current subscription) and to every "needs a higher plan" reply (the plan needed and up). Leave it off until the SKUs are published: Discord rejects messages with an unpublished SKU's button, so the bot falls back to sending the reply without buttons. Subscriptions are recorded either way.
 
+## Branding
+
+`assets/branding/` holds the bot's icon, profile banner, support server icon and the website's link preview, drawn by `scripts/make_branding.py`. Its `README.md` says where each one is uploaded.
+
 ## Policy site
 
 `site/` holds the public website: a home page, the Privacy Policy (`privacy.html`) and the Terms of Service (`terms.html`). It's plain static HTML with no build step, published as the Cloudflare Pages project **`lastz-assistant`** (`https://lastz-assistant.pages.dev`). Pages serves `privacy.html` at `/privacy`; use those URLs in the Discord Developer Portal (General Information → Privacy Policy URL and Terms of Service URL).
