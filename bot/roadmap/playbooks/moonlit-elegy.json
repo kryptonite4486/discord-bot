@@ -1,0 +1,37 @@
+{
+  "season": "moonlit-elegy",
+  "name": "Moonlit Elegy",
+  "known_as": ["Season 4", "Moonlight Elegy"],
+  "length_days": 71,
+  "heroes": [],
+  "facts": [
+    {"id": "s4-length", "status": "unconfirmed", "checked": "2026-12-29", "text": "The season lasts around 71 days. One guide says 91.", "sources": ["https://lastz.gg/guides/moonlit-elegy", "https://mmediamreza.com/en/last-z/season5/moonlight-elegy", "https://michaelwild.com/lastz/seasons/"]},
+    {"id": "s4-heroes", "status": "disputed", "checked": "2026-12-29", "text": "Two guides list Yu Chan, Queenie and Amber as this season's heroes on newer servers; two others say there are no new heroes.", "sources": ["https://lastz.gg/guides/moonlit-elegy", "https://lastzguides.com/moonlit-elegy.html", "https://michaelwild.com/lastz/seasons/", "https://mmediamreza.com/en/last-z/season5/moonlight-elegy"]},
+    {"id": "s4-heroes-vary", "status": "unconfirmed", "checked": "2026-12-29", "text": "Guides disagree on whether the season adds heroes, so it may depend on the state.", "sources": ["https://lastz.gg/guides/moonlit-elegy", "https://lastzguides.com/moonlit-elegy.html", "https://michaelwild.com/lastz/seasons/", "https://mmediamreza.com/en/last-z/season5/moonlight-elegy"]},
+    {"id": "s4-red-stars", "status": "disputed", "checked": "2026-12-29", "text": "Red Star awakening of season 1 heroes: two guides say it comes with this season, one says later. It may need a 5-star hero.", "sources": ["https://michaelwild.com/lastz/seasons/", "https://mmediamreza.com/en/last-z/season5/moonlight-elegy", "https://lastz.gg/guides/moonlit-elegy"]},
+    {"id": "s4-save-before", "status": "confirmed", "checked": "2026-12-29", "text": "Bank diamonds before the season; the season shop's stock can be bought once.", "sources": ["https://michaelwild.com/lastz/seasons/", "https://lastz.gg/guides/moonlit-elegy"]},
+    {"id": "s4-save-items", "status": "unconfirmed", "checked": "2026-12-29", "text": "Bank fuel, hero fragments, skill books and speedups too. This season needs about twice the fuel.", "sources": ["https://michaelwild.com/lastz/seasons/"]},
+    {"id": "s4-build-order", "status": "confirmed", "checked": "2026-12-29", "text": "The Serum Lab and Shadow Springs come before the season's power buildings.", "sources": ["https://michaelwild.com/lastz/seasons/", "https://mmediamreza.com/en/last-z/season5/moonlight-elegy", "https://lastz.gg/guides/moonlit-elegy", "https://lastzguides.com/moonlit-elegy.html"]},
+    {"id": "s4-witch", "status": "confirmed", "checked": "2026-12-29", "text": "The first werewolf win of the day gives a Demon Stone, which raises Affection with the Mysterious Witch. Cards can be equipped from Affection 10. One guide says the reward isn't daily.", "sources": ["https://michaelwild.com/lastz/seasons/", "https://mmediamreza.com/en/last-z/season5/moonlight-elegy", "https://lastz.gg/guides/moonlit-elegy"]},
+    {"id": "s4-cards-end", "status": "confirmed", "checked": "2026-12-29", "text": "Moonlight cards stop working when the season ends.", "sources": ["https://michaelwild.com/lastz/seasons/", "https://mmediamreza.com/en/last-z/season5/moonlight-elegy", "https://lastz.gg/guides/moonlit-elegy", "https://lastzguides.com/moonlit-elegy.html"]},
+    {"id": "s4-diamonds", "status": "confirmed", "checked": "2026-12-29", "text": "Keep diamonds until the Trade Hubs open, around day 11.", "sources": ["https://michaelwild.com/lastz/seasons/", "https://lastz.gg/guides/moonlit-elegy"]},
+    {"id": "s4-tokens", "status": "confirmed", "checked": "2026-12-29", "text": "Spend Moon Tokens before the season shop closes.", "sources": ["https://michaelwild.com/lastz/seasons/", "https://lastzguides.com/moonlit-elegy.html"]},
+    {"id": "s4-leftovers", "status": "disputed", "checked": "2026-12-29", "text": "Unspent building currency at the end: some guides say it raises the final reward, others that this isn't established.", "sources": ["https://michaelwild.com/lastz/seasons/", "https://mmediamreza.com/en/last-z/season5/moonlight-elegy", "https://lastz.gg/guides/moonlit-elegy", "https://lastzguides.com/moonlit-elegy.html"]},
+    {"id": "s4-pass", "status": "unconfirmed", "checked": "2026-12-29", "text": "The season pass is the paid item guides put first.", "sources": ["https://mmediamreza.com/en/last-z/season5/moonlight-elegy", "https://lastz.gg/guides/moonlit-elegy"]}
+  ],
+  "advice": [
+    {"id": "s4-hold", "section": "now", "priority": 1, "phases": ["pre-season", "opening"], "draft": true, "replaces": ["close-hero-gap"], "text": "Hold hero fragments and recruitment tickets until you see which heroes this season adds in your state.", "facts": ["s4-heroes-vary"]},
+    {"id": "s4-squad", "section": "now", "priority": 5, "phases": ["middle"], "draft": true, "replaces": ["close-hero-gap"], "text": "Put saved hero fragments into your main squad: bring its heroes to 4 stars before anyone's fifth.", "facts": ["star-costs"]},
+    {"id": "s4-finish", "section": "now", "priority": 5, "phases": ["closing"], "draft": true, "replaces": ["close-hero-gap"], "text": "Save hero fragments and recruitment tickets for next season."},
+    {"id": "s4-save", "section": "now", "priority": 16, "phases": ["pre-season"], "draft": true, "replaces": ["close-structure-gap"], "text": "Save diamonds for the season shop, and finish long builds so your builders are free when the season starts.", "facts": ["s4-save-before"]},
+    {"id": "s4-save-items", "section": "now", "priority": 18, "phases": ["pre-season"], "draft": true, "text": "Save fuel, skill books and speedups too: this season uses a lot of fuel.", "facts": ["s4-save-items"]},
+    {"id": "s4-builders", "section": "now", "priority": 16, "phases": ["opening"], "draft": true, "replaces": ["close-structure-gap"], "text": "Build the Serum Lab first, then your Shadow Springs, and the power buildings last.", "facts": ["s4-build-order"]},
+    {"id": "s4-witch", "section": "now", "priority": 20, "phases": ["opening"], "draft": true, "text": "Beat a werewolf every day and give the Demon Stone to the Mysterious Witch: at Affection 10 you can equip Moonlight cards.", "facts": ["s4-witch"]},
+    {"id": "s4-cards", "section": "now", "priority": 20, "phases": ["middle"], "draft": true, "text": "Keep drawing and equipping Moonlight cards: they stop working when the season ends.", "facts": ["s4-cards-end"]},
+    {"id": "s4-diamonds", "section": "now", "priority": 22, "phases": ["opening"], "draft": true, "text": "Keep your diamonds until the Trade Hubs open.", "facts": ["s4-diamonds"]},
+    {"id": "s4-tokens", "section": "now", "priority": 20, "phases": ["closing"], "draft": true, "text": "Spend your Moon Tokens before the season shop closes.", "facts": ["s4-tokens"]},
+    {"id": "s4-hq-later", "section": "next", "priority": 10, "phases": ["pre-season", "opening"], "draft": true, "when": ["hq_behind"], "replaces": ["raise-hq"], "text": "Raise your HQ once the season buildings no longer need the builders.", "facts": ["s4-build-order"]},
+    {"id": "s4-free", "section": "now", "priority": 70, "phases": ["opening", "middle"], "draft": true, "spend": "free", "text": "Build one hero at a time instead of spreading fragments over several."},
+    {"id": "s4-low", "section": "now", "priority": 70, "phases": ["pre-season", "opening"], "draft": true, "spend": "low", "text": "If you buy anything, guides put the season pass first.", "facts": ["s4-pass"]}
+  ]
+}

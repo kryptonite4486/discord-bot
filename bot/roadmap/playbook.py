@@ -23,6 +23,7 @@ PRE_SEASON_DAYS = 14
 OPENING_DAYS = 14
 CLOSING_DAYS = 14
 PHASES = ("pre-season", "opening", "middle", "closing")
+BETWEEN = "between"  # a season is over and the next isn't near; permanent.json only
 SECTIONS = ("now", "next")
 SPENDS = ("free", "low", "high")
 STATUSES = ("confirmed", "unconfirmed", "disputed")
@@ -68,7 +69,7 @@ class Advice:
     confirmed: bool = True
     # Depends on the spend option, so it's never shared or sent to the model.
     private: bool = False
-    season: bool = False  # from the season's playbook, not permanent.json
+    season: bool = False  # depends on the season (or the break after it)
 
 
 def problems(books: dict[str, dict[str, Any]]) -> list[str]:
@@ -101,7 +102,7 @@ def problems(books: dict[str, dict[str, Any]]) -> list[str]:
             if a.get("section") not in SECTIONS or not a.get("text"):
                 out.append(f"{where} needs a section and a text")
             out += [f"{where}: unknown condition {c!r}" for c in a.get("when", []) if c not in CONDITIONS]
-            out += [f"{where}: unknown phase {p!r}" for p in a.get("phases", []) if p not in PHASES]
+            out += [f"{where}: unknown phase {p!r}" for p in a.get("phases", []) if p not in (*PHASES, BETWEEN)]
             out += [f"{where}: unknown fact {i!r}" for i in a.get("facts", []) if i not in facts and i not in shared]
             out += [f"{where}: replaces unknown {i!r}" for i in a.get("replaces", []) if i not in all_advice]
             if a.get("spend") not in (None, *SPENDS):
@@ -151,7 +152,7 @@ def season_on(key: str | None, starts: str | None, today: date) -> Season | None
 
 def has_advice(season: Season) -> bool:
     """False for a season that is only known by its dates so far."""
-    return bool(load()[season.key].get("advice"))
+    return any(not a.get("draft") for a in load()[season.key].get("advice", []))
 
 
 def season_end(season: Season) -> date:
@@ -177,19 +178,28 @@ def advice_for(
     *,
     faction: str | None = None,
     spend: str | None = None,
+    drafts: bool = False,
 ) -> list[Advice]:
-    """The advice that applies, season advice overriding permanent advice."""
+    """The advice that applies, season advice overriding permanent advice.
+
+    Advice marked ``"draft": true`` waits for a person's approval: it's left
+    out unless ``drafts`` is set, which only previews do."""
     books = load()
     facts = {f["id"]: f for b in books.values() for f in b.get("facts", [])}
     seasonal: set[str] = set()
     chosen: list[tuple[int, dict[str, Any]]] = []
     replaced: set[str] = set()
+    phase = season.phase if season is not None else None
+    if season is not None and phase is None and season.week > 0:
+        phase = BETWEEN
     active = [books[PERMANENT]]
     if season is not None and season.phase is not None:
         active.append(books[season.key])
     for book in active:
         for a in book.get("advice", []):
-            if a.get("phases") and (season is None or season.phase not in a["phases"]):
+            if a.get("draft") and not drafts:
+                continue
+            if a.get("phases") and phase not in a["phases"]:
                 continue
             if a.get("when") and not set(a["when"]) & set(conditions):
                 continue
@@ -198,7 +208,7 @@ def advice_for(
             if any(facts[i]["status"] == "disputed" for i in a.get("facts", [])):
                 continue
             chosen.append((a["priority"], a))
-            if book["season"] != PERMANENT:
+            if book["season"] != PERMANENT or a.get("phases"):
                 seasonal.add(a["id"])
             replaced.update(a.get("replaces", []))
     out = []

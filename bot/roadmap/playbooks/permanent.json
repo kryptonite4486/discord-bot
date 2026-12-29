@@ -7,9 +7,19 @@
      "sources": ["https://lastzguides.com/heroes.html"]},
     {"id": "purple-heroes", "status": "confirmed", "checked": "2026-12-29",
      "text": "Swapping a built purple hero for a new orange one isn't automatically an upgrade.",
-     "sources": ["https://lastzguides.com/heroes.html"]}
+     "sources": ["https://lastzguides.com/heroes.html"]},
+    {"id": "between-seasons", "status": "unconfirmed", "checked": "2026-12-29",
+     "text": "The break between seasons has lasted from about three weeks to three months. Bank fuel, hero fragments, skill books and speedups for the next one.",
+     "sources": ["https://michaelwild.com/lastz/seasons/"]}
   ],
   "advice": [
+    {"id": "break-hold", "section": "now", "priority": 1, "phases": ["between"], "draft": true,
+     "replaces": ["close-hero-gap"],
+     "text": "Save hero fragments and recruitment tickets for next season's heroes.",
+     "facts": ["between-seasons"]},
+    {"id": "break-save", "section": "now", "priority": 16, "phases": ["between"], "draft": true,
+     "text": "Save skill books, speedups and fuel for the start of the next season.",
+     "facts": ["between-seasons"]},
     {"id": "one-squad", "section": "now", "priority": 10, "when": ["arena_low"],
      "text": "Pick one main squad and give it the hero EXP, best gear and skill books."},
     {"id": "close-hero-gap", "section": "now", "priority": 20, "when": ["hero_gap"],
