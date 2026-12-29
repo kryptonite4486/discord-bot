@@ -276,7 +276,9 @@ CREATE TABLE IF NOT EXISTS NameBackfill (
 -- Per-server options set with /setup. No row = defaults. TriviaChannelId:
 -- the only channel trivia runs in (and where cross-server invitations go);
 -- NULL = trivia anywhere. ReportChannelId: where the bot posts to the server
--- on its own (gift notices); NULL = nowhere. DefaultWeek: 'current' or
+-- on its own (gift notices); NULL = only a trial's reminder and a new
+-- subscription's thank-you, in the welcome channel; '' = an admin cleared
+-- it, so nowhere. DefaultWeek: 'current' or
 -- 'last', the week /add, /ingest and /report week use when none is given;
 -- NULL = the bot's default (DEFAULT_WEEK_START, else the current week).
 -- Season (a playbook in bot/roadmap/playbooks) and SeasonStart (YYYY-MM-DD)
@@ -2950,7 +2952,8 @@ class Database:
     async def guild_settings(self, guild_id: str) -> dict[str, Any]:
         """This server's /setup options, None where unset:
         {"trivia_channel_id", "report_channel_id", "default_week", "season", "season_start",
-        "state", "report_visibility"}."""
+        "state", "report_visibility"}, plus "notices_off": True once an admin
+        has cleared the report channel (see clear_report_channel)."""
         async with self.conn.execute(
             """
             SELECT TriviaChannelId, ReportChannelId, DefaultWeek, Season, SeasonStart, State,
@@ -2968,6 +2971,7 @@ class Database:
             "season_start": (row["SeasonStart"] or None) if row else None,
             "state": (row["State"] or None) if row else None,
             "report_visibility": (row["ReportVisibility"] or None) if row else None,
+            "notices_off": bool(row) and row["ReportChannelId"] == "",
         }
 
     async def report_channel_id(self, guild_id: str) -> str | None:
@@ -3003,6 +3007,12 @@ class Database:
 
     async def set_report_channel(self, guild_id: str, channel_id: str | None) -> None:
         await self._set_guild_setting(guild_id, "ReportChannelId", channel_id)
+
+    async def clear_report_channel(self, guild_id: str) -> None:
+        """Remove the report channel and opt out of the bot's own posts.
+        Stored as '', which reads as unset but differs from never set (NULL),
+        where important notices fall back to the welcome channel."""
+        await self._set_guild_setting(guild_id, "ReportChannelId", "")
 
     async def set_default_week(self, guild_id: str, default_week: str | None) -> None:
         """'current', 'last', or None for the bot's default."""

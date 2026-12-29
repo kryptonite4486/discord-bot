@@ -213,7 +213,7 @@ class PremiumTrialTests(_Case):
         text = await self.premium.start_trial(GUILD, 9)
         self.assertIn(f"runs until **{ts(14)[:10]}**", text)
         self.assertIn("goes back to **Free**", text)
-        self.assertIn("Set a report channel with `/setup`", text)
+        self.assertIn("Pick the channel for it with `/setup`", text)
         self.assertIn("aren't switched on yet", text)
         self.assertIs((await self.tiers.status(GUILD)).policy, FULL)
         await self.db.set_report_channel("999", CHANNEL)
@@ -221,6 +221,8 @@ class PremiumTrialTests(_Case):
         text = await self.premium.start_trial("999", 9)
         self.assertIn("reminder in the report channel", text)
         self.assertNotIn("switched on", text)
+        await self.db.clear_report_channel("998")
+        self.assertIn("Set a report channel with `/setup`", await self.premium.start_trial("998", 9))
 
     async def test_second_start_message(self) -> None:
         await self.premium.start_trial(GUILD, 9)
@@ -415,9 +417,11 @@ class TrialReminderTests(_Case):
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
         self.now = NOW
-        self.channel = SimpleNamespace(send=AsyncMock())
+        perms = SimpleNamespace(view_channel=True, send_messages=True, embed_links=True)
+        self.channel = SimpleNamespace(send=AsyncMock(), permissions_for=lambda me: perms)
+        self.system = SimpleNamespace(send=AsyncMock(), permissions_for=lambda me: perms)
         self.guild = SimpleNamespace(
-            id=int(GUILD), name="Wolves",
+            id=int(GUILD), name="Wolves", me=object(), system_channel=self.system, text_channels=[],
             get_channel=lambda cid: self.channel if str(cid) == CHANNEL else None,
         )
         self.operator = SimpleNamespace(send=AsyncMock())
@@ -450,6 +454,23 @@ class TrialReminderTests(_Case):
         self.channel.send.assert_awaited_once()
         self.operator.send.assert_not_awaited()
         self.assertTrue(await self.db.reminder_sent(1, STAGE_SERVER, ts(14)))
+
+    async def test_no_report_channel_uses_the_welcome_channel(self) -> None:
+        await self.db.set_report_channel(GUILD, None)
+        await self.start()
+        self.now = NOW + timedelta(days=12)
+        await self.reminders.run()
+        await self.reminders.run()
+        self.system.send.assert_awaited_once()
+        self.channel.send.assert_not_awaited()
+
+    async def test_cleared_report_channel_stays_silent(self) -> None:
+        await self.db.clear_report_channel(GUILD)
+        await self.start()
+        self.now = NOW + timedelta(days=12)
+        await self.reminders.run()
+        self.system.send.assert_not_awaited()
+        self.assertFalse(await self.db.reminder_sent(1, STAGE_SERVER, ts(14)))
 
     async def test_names_alliance_plan_after_trial(self) -> None:
         await self.grant(source="gift", tier="mid")

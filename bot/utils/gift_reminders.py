@@ -9,8 +9,9 @@ Two stages, each sent once per entitlement and end date:
 - server_3d: a heads-up in the server's report channel 3 days before a gift
   or trial ends. A trial's heads-up spells out what changes when it ends.
   Skipped while an active paid subscription outlasts it, for a trial when
-  another plan keeps the server on the same tier, and when the server has
-  no report channel set.
+  another plan keeps the server on the same tier, and when there's no
+  channel to post in. A trial's falls back to the welcome channel when no
+  report channel is set (see report_channel.notice_channel); a gift's doesn't.
 
 What was sent is stored in EntitlementReminder, keyed on EndsAt, so restarts
 don't repeat a reminder and extending a gift re-arms both stages. A send
@@ -25,6 +26,7 @@ from typing import Any, Callable
 
 import discord
 
+from bot.utils.report_channel import ReportChannelUnavailable, notice_channel
 from bot.utils.retention import fmt_time, utc_now
 from bot.utils.tiers import FEATURE_NAMES, TIERS, TierStatus, status_from_entitlements
 
@@ -201,7 +203,7 @@ class GiftReminders:
             is_trial = gift["Source"] == TRIAL_SOURCE
             if is_trial and after.policy.rank >= TIERS[gift["Tier"]].rank:
                 continue  # another plan keeps the server on the trial's tier
-            channel = await self._report_channel(gift["GuildId"])
+            channel = await (self._trial_channel if is_trial else self._report_channel)(gift["GuildId"])
             if channel is None:
                 continue
             text = (
@@ -221,6 +223,13 @@ class GiftReminders:
                      gift["Source"], gift["Id"], gift["GuildId"])
             sent += 1
         return sent
+
+    async def _trial_channel(self, guild_id: str):
+        try:
+            return await notice_channel(self.bot, guild_id)
+        except ReportChannelUnavailable as exc:
+            log.info("Guild %s: no trial heads-up posted: %s", guild_id, exc)
+            return None
 
     async def _report_channel(self, guild_id: str):
         channel_id = await self.db.report_channel_id(guild_id)

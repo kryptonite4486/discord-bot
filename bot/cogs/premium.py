@@ -23,6 +23,7 @@ from discord.ext import commands
 
 from bot.utils.guild import guild_id_from_interaction
 from bot.utils.gift_codes import AttemptLimiter, hash_code, normalize_code
+from bot.utils.report_channel import welcome_channel
 from bot.utils.skus import add_subscribe_buttons, send_with_subscribe
 from bot.utils.tiers import (
     FEATURE_NAMES,
@@ -219,7 +220,7 @@ def trial_note(
 
 
 def trial_started_message(
-    ends_at: str, after: TierStatus, *, enforced: bool, report_channel: bool
+    ends_at: str, after: TierStatus, *, enforced: bool, report_channel: bool, notices_off: bool = False
 ) -> str:
     lines = [
         f"🎉 Your free **{TRIAL_TIER.name}** trial has started. It runs until "
@@ -227,7 +228,9 @@ def trial_started_message(
         f"to **{after.describe()}**. Nothing is deleted when it ends.",
         "You'll get a reminder in the report channel 3 days before it ends."
         if report_channel
-        else "Set a report channel with `/setup` to get a reminder 3 days before it ends.",
+        else "Set a report channel with `/setup` to get a reminder 3 days before it ends."
+        if notices_off
+        else "You'll get a reminder 3 days before it ends. Pick the channel for it with `/setup`.",
     ]
     if not enforced:
         lines.append(
@@ -267,23 +270,10 @@ def welcome_message(ends_at: str, after: TierStatus, *, support_url: str) -> str
         f"**{TRIAL_TIER.name}** trial, which has started and runs until **{ends_at[:10]}** "
         f"({ends_at[11:16]} UTC). After that it goes back to **{after.describe()}**; "
         "nothing is deleted when it ends.",
-        "Run `/help` to get started, `/setup` to pick a report channel (it gets a reminder "
-        "3 days before the trial ends), and `/premium` to see the plans.",
+        "Run `/help` to get started, `/setup` to pick a channel for the bot's notices (such as "
+        "a reminder 3 days before the trial ends), and `/premium` to see the plans.",
         f"Questions? {support_url}",
     ])
-
-
-def welcome_channel(guild: discord.Guild) -> discord.abc.Messageable | None:
-    """Where to post the welcome: the server's system channel, else the
-    first text channel the bot can see and send in."""
-    me = guild.me
-    channels = [guild.system_channel] if guild.system_channel else []
-    channels += sorted(guild.text_channels, key=lambda c: c.position)
-    for channel in channels:
-        perms = channel.permissions_for(me)
-        if perms.view_channel and perms.send_messages:
-            return channel
-    return None
 
 
 class TrialView(discord.ui.View):
@@ -403,9 +393,11 @@ class Premium(commands.Cog):
         outcome, details, after = await self._start(guild_id, user_id, owner_id)
         if after is None:
             return trial_refused_message(outcome, details)
+        server = await self.bot.db.guild_settings(guild_id)
         return trial_started_message(
             details["ends_at"], after, enforced=self.bot.tiers.enforced,
-            report_channel=await self.bot.db.report_channel_id(guild_id) is not None,
+            report_channel=server["report_channel_id"] is not None,
+            notices_off=server["notices_off"],
         )
 
     @commands.Cog.listener()
