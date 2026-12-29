@@ -7,8 +7,8 @@ Status: started 2026-10-05. Phase 0 is done and Phase 1 is built (with `TIERS_EN
 In order:
 
 1. [x] Give the testing bot its own SKUs, and let `skus.json` and `scripts/sync_skus.py` handle both apps (2026-12-29).
-2. [ ] Finish test entitlements on the testing bot (§4, "Testing purchases", step 1).
-3. [ ] Live 100%-off purchases on the testing bot: buy, upgrade, cancel (step 2). Seeing the cancellation end and the 7-day grace takes over a month; it doesn't hold up launch.
+2. [x] Test entitlements on the testing bot (§4, "Testing purchases", step 1; 2026-12-29).
+3. [x] Live 100%-off purchases on the testing bot: buy, upgrade, cancel (2026-12-29). Two checks wait on the calendar: 2027-01-29 and 2027-02-05 (step 2).
 4. [ ] Check production, publish the SKUs and set `BILLING_ENABLED=true` (step 3).
 5. [ ] Switch `TIERS_ENFORCED` on, only when the operator says so (§7, Phase 1).
 6. [ ] Set the final quotas from `/ops capacity days:28` (§2 item 14, open decision 3).
@@ -139,19 +139,22 @@ Purchases are tried on the testing bot (`docs/testing-bot.md`) first, so nothing
 - [x] *Passed 2026-12-29.* `grant --tier mid`: within seconds `/premium` shows "Alliance — subscribed", the audit has `discord_add`, and the report channel gets the thank-you.
 - [x] *Passed 2026-12-29.* Remove it and grant Command: audit `discord_revoke`, then `discord_add`. Discord refuses a second plan from the same group while one is active (error 40074), so an upgrade can only be tried with a purchase (step 2).
 - [x] *Passed 2026-12-29.* Missed events: grant while the bot is stopped, start it, and the reconcile picks it up; remove while stopped, start it, and the plan is revoked.
-- [ ] With a gift on the server: removing the subscription falls back to the gift.
+- [x] *Passed 2026-12-29.* With a gift on the server: removing the subscription falls back to the gift.
 
-**2. Live purchases on the testing bot** (team members check out at 100% off)
-- [ ] Check whether team members can buy the unpublished SKUs. If Discord needs them published, publish them on the testing app only.
-- [ ] Set `BILLING_ENABLED=true` in `.env.testing`: `/premium` and locked commands show the subscribe buttons.
-- [ ] Buy Alliance from `/premium`: the server gets Alliance, and `/premium` then only offers Command.
-- [ ] Upgrade to Command: note what Discord sends (a new entitlement or an update) and that the server ends on Command with one active Discord row.
-- [ ] Cancel: the plan stays until the paid month ends, then for 7 more days, then the server is on Free.
-- [ ] We can't trigger refunds; the unit tests cover the delete event.
+**2. Live purchases on the testing bot** (*bought, upgraded and cancelled 2026-12-29*)
+- [x] SKUs must be published before anyone can buy them, the team included. While they aren't, Discord rejects any message with their subscribe button, so the bot then sends the reply without buttons and logs an error. **Publish first, then turn `BILLING_ENABLED` on.** Publishing as "API only" is enough for the buttons.
+- [x] Team members see the list price, then a $0.00 total. Checkout still needs a payment method (PayPal works).
+- [x] Buy Alliance from `/premium`: recorded within a second, open-ended, with a thank-you in the report channel.
+- [x] Upgrade to Command: it takes effect at once and starts a new month. Discord keeps the one subscription, ends the Alliance entitlement and creates a Command one. The old Alliance row keeps its 7-day grace under Command, which only shows if Command is refunded in that week.
+- [x] Cancel: the entitlement doesn't change and `/premium` still shows Command. Discord's subscription has `canceled_at` set and status 2 (inactive), not 1 (ending) as expected; the bot doesn't use it.
+- [ ] **2027-01-29:** Discord ends the Command entitlement (about 20:13 UTC) and the bot sets `EndsAt` 7 days later.
+- [ ] **2027-02-05:** the server is on Free.
+- We can't trigger refunds; the unit tests cover the delete event.
+- [x] Both SKUs unpublished on the testing app again.
 
 **3. Production, before selling**
 - [ ] One test entitlement in the operator's server, then remove it.
-- [ ] Copy the current `skus.json` text into the portal (Command's changed 2026-12-29), publish both SKUs, set `BILLING_ENABLED=true` and buy once at 100% off as a team member. Cancel it afterwards.
+- [ ] Copy the current `skus.json` text into the portal (Command's changed 2026-12-29), publish both SKUs (Store and API), then set `BILLING_ENABLED=true` and buy once at 100% off as a team member. Cancel it afterwards.
 
 **Fallback** if you aren't eligible or prefer it: Stripe Checkout plus a webhook (needs a small always-on HTTPS endpoint, so not the home Mac), or Patreon tiers linked by guild ID. Both write into the same `GuildEntitlement` table.
 

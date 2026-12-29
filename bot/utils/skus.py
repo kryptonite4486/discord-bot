@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,8 @@ from typing import Any
 import discord
 
 from bot.utils.tiers import PAID_TIERS, TIERS, TierPolicy
+
+log = logging.getLogger(__name__)
 
 MANIFEST_PATH = Path(__file__).with_name("skus.json")
 
@@ -165,3 +168,24 @@ def subscribe_view(client, policies):
         return None
     view = discord.ui.View(timeout=None)
     return view if add_subscribe_buttons(view, policies, client.application_id) else None
+
+
+SUBSCRIBE_UNAVAILABLE = "\n_Subscribing isn't available right now; please try again later._"
+
+
+async def send_with_subscribe(send, text: str, view, **kwargs):
+    """``send(text, view=view)``, again without subscribe buttons if Discord
+    rejects them. It refuses the whole message when a button's SKU isn't
+    published, and the reply matters more than the button."""
+    try:
+        return await send(text, view=view, **kwargs)
+    except discord.HTTPException as exc:
+        if exc.status != 400 or "sku_id" not in str(exc):
+            raise
+        log.error("Discord rejected the subscribe buttons; are the SKUs published? %s", exc)
+    for item in list(view.children):
+        if getattr(item, "sku_id", None):
+            view.remove_item(item)
+    if view.children:
+        kwargs["view"] = view
+    return await send(text + SUBSCRIBE_UNAVAILABLE, **kwargs)
