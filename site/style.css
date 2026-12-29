@@ -228,11 +228,6 @@ body.wide footer {
   border-color: var(--border);
 }
 
-.button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
 .steps {
   padding-left: 1.4rem;
 }
@@ -357,17 +352,6 @@ body.wide footer {
   padding: 0.35rem 0.6rem;
   text-align: center;
   font-size: 0.9rem;
-}
-
-.badge {
-  display: inline-block;
-  vertical-align: middle;
-  font-size: 0.8rem;
-  font-weight: 600;
-  padding: 0.15rem 0.55rem;
-  border-radius: 999px;
-  background: var(--todo-bg);
-  color: var(--todo-text);
 }
 
 .plans {

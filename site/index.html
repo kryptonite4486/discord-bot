@@ -22,10 +22,10 @@
       <h1>Your alliance's stats, from screenshots to leaderboards</h1>
       <p class="lead">LastZ Assistant is a Discord bot for Last Z alliances. Upload the in-game leaderboard and member screenshots you already take, and it keeps each player's weekly numbers and turns them into leaderboards, trends and growth reports for your server.</p>
       <div class="cta">
-        <button class="button" type="button" disabled aria-describedby="install-note">Add to Discord</button>
+        <a class="button" href="https://discord.com/oauth2/authorize?client_id=1554267047918047252&amp;scope=bot+applications.commands&amp;permissions=117760">Add to Discord</a>
         <a class="button secondary" href="https://discord.gg/MM4KnfggUq">Join the support server</a>
       </div>
-      <p id="install-note" class="muted small">Opening to new servers soon. Ask in the support server to be told when it does.</p>
+      <p class="muted small">Free to use, with a 14-day trial of everything when you add it. You need the Manage Server permission.</p>
     </section>
 
     <section id="features">
@@ -98,8 +98,9 @@
     </section>
 
     <section id="plans">
-      <h2>Plans <span class="badge">Coming soon</span></h2>
-      <p>Paid plans aren't on sale yet. The prices below are planned launch prices and may change. Each plan covers one Discord server, and every server will be able to try Command free for 14 days.</p>
+      <h2>Plans</h2>
+      <p>Each plan covers one Discord server. New servers start with a free 14-day trial of Command, with no payment details needed (one trial per server and per server owner). When it ends, the server moves to Free unless you subscribe.</p>
+      <p>To subscribe, run <code>/premium</code> in your server. Discord handles the payment and bills monthly. Prices are in US dollars, and taxes may apply.</p>
 
       <div class="plans">
         <article class="plan">
@@ -159,7 +160,7 @@
     <section id="setup">
       <h2>Setup</h2>
       <ol class="steps">
-        <li><strong>Add the bot</strong> to your server with the Add to Discord button (available soon). It asks only for Send Messages, Embed Links, Attach Files and Read Message History, and it can't read your server's ordinary messages.</li>
+        <li><strong>Add the bot</strong> to your server with <a href="https://discord.com/oauth2/authorize?client_id=1554267047918047252&amp;scope=bot+applications.commands&amp;permissions=117760">Add to Discord</a>. It asks only for View Channels, Send Messages, Embed Links, Attach Files and Read Message History, and it can't read your server's ordinary messages.</li>
         <li><strong>Choose your channels</strong> with <code>/setup</code> (Manage Server): a trivia channel to keep matches out of your stats channels, and a report channel for the bot's notices.</li>
         <li><strong>Upload your first screenshots</strong> with <code>/ingest image</code> in the channel that will hold your alliance's stats.</li>
         <li><strong>Run a report</strong>, such as <code>/report week</code> or <code>/report leaderboard</code>. <code>/help</code> lists every command.</li>
@@ -168,6 +169,14 @@
 
     <section id="faq">
       <h2>Questions</h2>
+      <details>
+        <summary>How do I cancel or change plans?</summary>
+        <p>Cancel in Discord under User Settings → Subscriptions; the plan runs to the end of the month you paid for. To move from Alliance to Command, run <code>/premium</code> and pick Command: it starts straight away.</p>
+      </details>
+      <details>
+        <summary>What happens to our data when a trial or plan ends?</summary>
+        <p>Nothing is deleted. Reports show the weeks your new plan covers, and channels over its limit can still be read but take no new data. Everything comes back if you upgrade.</p>
+      </details>
       <details>
         <summary>Can the bot read my server's messages?</summary>
         <p>No. It uses no privileged intents, so it only sees slash commands, the screenshots you attach to them, and messages that @mention it during a <code>/ingest batch</code>.</p>
