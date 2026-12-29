@@ -44,7 +44,7 @@ class _Case(unittest.IsolatedAsyncioTestCase):
         self.now = START
         self.channel = SimpleNamespace(send=AsyncMock())
         self.guild = SimpleNamespace(
-            id=int(GUILD), name="Wolves",
+            id=int(GUILD), name="Wolves", me=object(), system_channel=None, text_channels=[],
             get_channel=lambda cid: self.channel if str(cid) == CHANNEL else None,
         )
         self.operator = SimpleNamespace(send=AsyncMock())
