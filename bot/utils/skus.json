@@ -1,10 +1,19 @@
 {
-  "application_id": "1554267047918047252",
-  "group_id": "1557765913770729492",
+  "apps": {
+    "1554267047918047252": {
+      "name": "LastZ Assistant",
+      "group_id": "1557765913770729492",
+      "sku_ids": {"mid": "1557765914487689317", "full": "1557766045975060620"}
+    },
+    "1587522132349554690": {
+      "name": "LastZ Assistant - Testing",
+      "group_id": "1587552885237882923",
+      "sku_ids": {"mid": "1587552885762302108", "full": "1587553446704451674"}
+    }
+  },
   "skus": [
     {
       "tier": "mid",
-      "id": "1557765914487689317",
       "name": "Alliance Tier",
       "price_usd": 7.99,
       "description": "For a growing alliance: 250 screenshots a week, 3 tracked channels, half a year of history and the full set of player reports.",
@@ -49,7 +58,6 @@
     },
     {
       "tier": "full",
-      "id": "1557766045975060620",
       "name": "Command Tier",
       "price_usd": 19.99,
       "description": "For alliances that track everything: 1,000 screenshots a week, detailed stats for whole alliances, and unlimited channels and history.",

@@ -472,7 +472,7 @@ The upload uses `DISCORD_TOKEN` from `.env` (`--env-file .env.testing` for the t
 
 ## Discord SKUs
 
-The paid plans are sold as two guild-subscription SKUs (Alliance, Command). Discord's API can list SKUs but not create or edit them, so they're kept by hand in the Developer Portal (Monetization → Manage SKUs). `bot/utils/skus.json` records what each one should be: SKU ID, name, monthly price, description and up to 6 benefits. Each benefit names the tier limits and features it promises, and the tests fail if those stop matching `bot/utils/tiers.py`, if the text breaks Discord's length limits, or if the site's prices differ.
+The paid plans are sold as two guild-subscription SKUs (Alliance, Command). Discord's API can list SKUs but not create or edit them, so they're kept by hand in the Developer Portal (Monetization → Manage SKUs). `bot/utils/skus.json` records what each one should be: name, monthly price, description and up to 6 benefits. Its `apps` section holds the SKU IDs for each Discord app, because production and the testing bot sell the same plans under different IDs. Each benefit names the tier limits and features it promises, and the tests fail if those stop matching `bot/utils/tiers.py`, if the text breaks Discord's length limits, or if the site's prices differ.
 
 To change a listing, edit `skus.json` first, then copy it into the portal and check:
 
@@ -484,6 +484,8 @@ To change a listing, edit `skus.json` first, then copy it into the portal and ch
 .venv/bin/python scripts/sync_skus.py entitlements list
 .venv/bin/python scripts/sync_skus.py entitlements remove --id <entitlement id>
 ```
+
+These use the production bot's token from `.env`. For the testing bot, add `--env-file .env.testing` right after `sync_skus.py`.
 
 The check sees only names, types and published state; price, description and benefits are compared by eye. A published SKU has to be unpublished to edit anything but its price, and a price change applies to new subscribers only. Test entitlements give a server a SKU without paying, and the bot treats them like a real subscription until they're removed.
 

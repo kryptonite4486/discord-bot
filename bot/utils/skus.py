@@ -3,8 +3,9 @@
 Discord's API can list SKUs but not create or edit them: they're made and
 published by hand in the Developer Portal (Monetization → Manage SKUs).
 skus.json is the record of what the portal should hold, one guild
-subscription per paid tier: its SKU ID, name, price, description and
-benefits. Edit it first, then copy the change into the portal;
+subscription per paid tier: its name, price, description and benefits, plus
+each app's own SKU IDs under ``apps`` (production and the testing bot sell
+the same plans under different IDs). Edit it first, then copy the change into the portal;
 ``scripts/sync_skus.py portal`` prints what to type, and
 ``scripts/sync_skus.py`` checks the portal matches.
 
@@ -51,9 +52,7 @@ def validate(manifest: dict[str, Any]) -> list[str]:
     for policy in PAID_TIERS:
         if tiers.count(policy.key) != 1:
             problems.append(f"tier {policy.key!r} needs exactly one SKU (found {tiers.count(policy.key)})")
-    ids = [s.get("id") for s in skus if s.get("id")]
-    if len(ids) != len(set(ids)):
-        problems.append("two SKUs share an id")
+    problems += _check_apps(manifest.get("apps", {}))
 
     for sku in skus:
         tier = sku.get("tier")
@@ -62,9 +61,6 @@ def validate(manifest: dict[str, Any]) -> list[str]:
         if policy is None or policy not in PAID_TIERS:
             problems.append(f"{where}: not a paid tier")
             continue
-        sku_id = sku.get("id")
-        if sku_id is not None and not str(sku_id).isdigit():
-            problems.append(f"{where}: id must be a Discord snowflake")
         # The store name may add a word ("Alliance Tier") but must lead with
         # the tier name /premium shows, so the two read as the same plan.
         if not str(sku.get("name", "")).startswith(policy.name):
@@ -99,6 +95,25 @@ def validate(manifest: dict[str, Any]) -> list[str]:
     return problems
 
 
+def _check_apps(apps: dict[str, Any]) -> list[str]:
+    """Every app sells every paid tier, and no ID is used twice."""
+    problems: list[str] = [] if apps else ["no apps listed"]
+    paid = {p.key for p in PAID_TIERS}
+    seen: set[str] = set()
+    for app_id, app in apps.items():
+        where = f"app {app.get('name') or app_id}"
+        sku_ids = app.get("sku_ids", {})
+        if set(sku_ids) != paid:
+            problems.append(f"{where}: sku_ids needs exactly {', '.join(sorted(paid))}")
+        for value in (app_id, app.get("group_id"), *sku_ids.values()):
+            if not str(value).isdigit():
+                problems.append(f"{where}: {value!r} must be a Discord snowflake")
+            elif value in seen:
+                problems.append(f"{where}: ID {value} is used twice")
+            seen.add(value)
+    return problems
+
+
 def _check_text(where: str, label: str, text: Any, limit: int) -> list[str]:
     if not isinstance(text, str) or not text.strip():
         return [f"{where}: {label} is empty"]
@@ -108,26 +123,34 @@ def _check_text(where: str, label: str, text: Any, limit: int) -> list[str]:
 
 
 @lru_cache(maxsize=1)
-def _skus() -> tuple[dict[str, Any], ...]:
-    return tuple(load_manifest()["skus"])
+def _apps() -> dict[str, dict[str, Any]]:
+    return load_manifest()["apps"]
 
 
-def sku_id_for(tier: str) -> str | None:
-    """The Discord SKU ID that sells ``tier``, or None."""
-    return next((s.get("id") for s in _skus() if s["tier"] == tier), None)
+def sku_id_for(tier: str, app_id: str | int | None) -> str | None:
+    """The SKU ID that sells ``tier`` on Discord app ``app_id``, or None."""
+    return _apps().get(str(app_id), {}).get("sku_ids", {}).get(tier)
 
 
 def tier_for_sku(sku_id: str | int) -> str | None:
-    """The tier key a Discord SKU grants, or None for an unknown SKU."""
-    return next((s["tier"] for s in _skus() if s.get("id") == str(sku_id)), None)
+    """The tier key a Discord SKU grants, or None for an unknown SKU.
+
+    Looks through every app: SKU IDs are unique across Discord, and it only
+    sends a bot its own app's entitlements.
+    """
+    return next(
+        (tier for app in _apps().values() for tier, i in app["sku_ids"].items() if i == str(sku_id)),
+        None,
+    )
 
 
-def add_subscribe_buttons(view, policies) -> int:
+def add_subscribe_buttons(view, policies, app_id: int | None) -> int:
     """Add Discord's premium (subscribe) button for each tier in ``policies``
-    that has a SKU; return how many were added. Discord labels them itself."""
+    that app ``app_id`` sells; return how many were added. Discord labels
+    them itself, and rejects a message with another app's SKU."""
     added = 0
     for policy in policies:
-        sku_id = sku_id_for(policy.key)
+        sku_id = sku_id_for(policy.key, app_id)
         if sku_id is not None:
             view.add_item(discord.ui.Button(sku_id=int(sku_id)))
             added += 1
@@ -141,4 +164,4 @@ def subscribe_view(client, policies):
     if not getattr(settings, "billing_enabled", False):
         return None
     view = discord.ui.View(timeout=None)
-    return view if add_subscribe_buttons(view, policies) else None
+    return view if add_subscribe_buttons(view, policies, client.application_id) else None

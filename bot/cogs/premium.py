@@ -357,7 +357,7 @@ class Premium(commands.Cog):
         view = TrialView(self) if can_manage and trial_available(status, claimed_at) else None
         if offer:
             view = view or discord.ui.View(timeout=None)
-            add_subscribe_buttons(view, offer)
+            add_subscribe_buttons(view, offer, self.bot.application_id)
         if view is None:
             await interaction.followup.send(text, ephemeral=True)
         else:

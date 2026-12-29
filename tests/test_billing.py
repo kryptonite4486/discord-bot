@@ -28,8 +28,9 @@ from bot.utils.tiers import FREE, FULL, MID, Tiers, TierStatus, ensure_feature  
 TS = "%Y-%m-%d %H:%M:%S"
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
 GUILD = 111
-MID_SKU = int(sku_id_for("mid"))
-FULL_SKU = int(sku_id_for("full"))
+APP = 1587522132349554690  # the testing bot
+MID_SKU = int(sku_id_for("mid", APP))
+FULL_SKU = int(sku_id_for("full", APP))
 
 
 def ent(id=1, sku=FULL_SKU, guild=GUILD, starts=-30, ends=None, deleted=False, test=False):
@@ -259,7 +260,7 @@ def _sku_ids(view) -> list[int]:
 class ButtonTests(_Case):
     def _premium(self, billing: bool):
         bot = SimpleNamespace(
-            db=self.db, tiers=self.tiers, get_cog=lambda name: None,
+            db=self.db, tiers=self.tiers, get_cog=lambda name: None, application_id=APP,
             settings=SimpleNamespace(support_url=None, bot_owner_ids=set(),
                                      billing_enabled=billing),
         )
@@ -302,7 +303,7 @@ class ButtonTests(_Case):
 
         for billing, expected in ((False, None), (True, [FULL_SKU])):
             inter = SimpleNamespace(
-                client=SimpleNamespace(tiers=self.tiers,
+                client=SimpleNamespace(tiers=self.tiers, application_id=APP,
                                        settings=SimpleNamespace(billing_enabled=billing)),
                 guild_id=GUILD,
                 response=SimpleNamespace(is_done=lambda: False, send_message=send_message),
