@@ -117,7 +117,7 @@ cmd_pass() {
 # Changes under these paths don't reach the running bot.
 runtime_changes() {
   git diff --name-only --no-renames master HEAD |
-    grep -vE '^(docs|site|tests|samples|scripts|\.claude)/|^[^/]*\.md$|^\.gitignore$|^\.env[^/]*example$|^docker-compose\.testing\.yml$' || true
+    grep -vE '^(assets|docs|site|tests|samples|scripts|\.claude)/|^[^/]*\.md$|^\.gitignore$|^\.env[^/]*example$|^docker-compose\.testing\.yml$' || true
 }
 
 cmd_promote() {

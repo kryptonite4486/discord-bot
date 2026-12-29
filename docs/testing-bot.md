@@ -19,7 +19,7 @@ Run the commands from the branch's worktree.
   needs another test.
 - **`promote`** checks for that pass, runs the test suite, merges into `master`,
   restarts production, waits until it's healthy, then pushes. Changes that never
-  reach the running bot (docs, site, tests, scripts) skip the testing bot and the
+  reach the running bot (assets, docs, site, tests, scripts) skip the testing bot and the
   restart. If production doesn't become healthy, it stops before pushing and
   prints the roll-back command.
 - **`promote --untested "reason"`** is for emergencies. The reason goes in the
