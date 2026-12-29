@@ -335,6 +335,14 @@ class DataTests(DbCase):
         found, _ = await data.find_player(self.db, str(GUILD), "Weak Heroes [BBB]", alliances)
         self.assertEqual(found["tag"], "BBB")
 
+    async def test_a_week_with_one_screenshot_is_not_compared_against(self) -> None:
+        await self._save([weak_heroes(), row("Newcomer")], week="2027-01-03")
+        alliances = await self.db.detailed_alliances(str(GUILD))
+        found, rows = await data.find_player(self.db, str(GUILD), "Weak Heroes", alliances)
+        self.assertEqual((found["week"], len(rows)), (WEEK, 41))
+        found, rows = await data.find_player(self.db, str(GUILD), "Newcomer", alliances)
+        self.assertEqual((found["week"], len(rows)), ("2027-01-03", 2))
+
     async def test_lookalike_members_are_never_mixed_up(self) -> None:
         await self._save([*alliance(), weak_heroes(), row("KryOGeN"), row("Kry0GEN")])
         for name in ("KryOGeN", "AAA member 1", "Weak Heroes"):

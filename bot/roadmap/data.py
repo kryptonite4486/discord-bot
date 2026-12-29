@@ -21,6 +21,9 @@ METRICS = ("ArenaPower", "HQLevel", "VersusPoints", "TechContribution", "Kills")
 HISTORY_WEEKS = 8
 # Weekly stats this much older than the capture say nothing about it.
 MAX_AGE_WEEKS = 2
+# A week with fewer players than this (single screenshots, say) is used only
+# for someone with no fuller week: there would be nobody to compare with.
+MIN_WEEK_PLAYERS = 20
 
 
 def latest_week(alliances: Sequence[Row]) -> str | None:
@@ -32,12 +35,15 @@ def label(row: Row) -> str:
 
 
 async def _latest_players(db: Any, guild_id: str, alliances: Sequence[Row]) -> list[Row]:
-    """Each player's row in the latest week they were captured."""
+    """Each player's row in the latest week with enough players, or else in
+    the latest week they were captured."""
     newest = latest_week(alliances)
     if newest is None:
         return []
     since = (date.fromisoformat(newest) - timedelta(weeks=HISTORY_WEEKS)).isoformat()
     rows = await db.detailed_players(guild_id, since=since)  # oldest week first
+    size = Counter(r["week"] for r in rows)
+    rows.sort(key=lambda r: size[r["week"]] >= MIN_WEEK_PLAYERS)  # stable: full weeks last
     return list({(r["player"], r["tag"]): r for r in rows}.values())
 
 
