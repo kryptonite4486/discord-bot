@@ -10,7 +10,7 @@ import discord
 
 from bot.reporting.charts import _fig_to_png, plt
 from bot.reporting.detailed import COLORS, GRID, INK, INK_2, text_table
-from bot.roadmap.playbook import Advice, Season, season_end
+from bot.roadmap.playbook import Advice, Season, has_advice, season_end
 from bot.roadmap.rules import PARTS, Analysis, fmt
 from bot.roadmap.writer import Summary
 
@@ -98,9 +98,11 @@ def card(
         if season.origin == "estimated":
             notes.append(f"The start, {season.starts.isoformat()}, is estimated from your state's number, "
                          f"within about {season.margin} days. An admin can set the real date with /setup.")
-        if season.phase is None and season.week > 0:
+        if not has_advice(season):
+            notes.append("There's no advice for this season yet.")
+        elif season.phase is None and season.week > 0:
             notes.append("There's no advice for the season after it yet.")
-        elif season.phase == "closing":
+        if season.phase == "closing":
             notes.append(f"The end date, {season_end(season).isoformat()}, is an estimate.")
     notes.append(f"Stats from week {a.week}. Hero roster, stars and stockpiles aren't known.")
     if partial:

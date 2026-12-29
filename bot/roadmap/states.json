@@ -7,6 +7,9 @@
   "everfrost": [
     {"state": 800, "day": "2026-12-30", "source": "Operator, 2026-12-29: starts tomorrow"}
   ],
+  "dinosaur-origin": [
+    {"state": 700, "day": "2026-11-24", "source": "Operator, 2026-12-29: at least 5 weeks in, so this is the latest it can have started"}
+  ],
   "season-3-end": [
     {"state": 700, "day": "2027-02-03", "source": "Operator, 2026-12-29: 36 days left, and at least 5 weeks in, so it started by 2026-11-24"}
   ]

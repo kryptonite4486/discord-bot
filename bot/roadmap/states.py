@@ -27,8 +27,8 @@ from bot.roadmap import playbook
 
 SEED_FILE = Path(__file__).with_name("states.json")
 OPENED = "opened"
-# Dates worth collecting for a season that has no playbook yet.
-EXTRA_KINDS = {"season-3": "Season 3 start", "season-3-end": "Season 3 end"}
+# Dates worth collecting besides openings and season starts.
+EXTRA_KINDS = {"season-3-end": "Season 3 end"}
 OPERATOR = ""  # StateDate.GuildId of dates the operator entered
 MAX_STATE = 9999
 # Reports this close are the same date (time zones, "the day before").
