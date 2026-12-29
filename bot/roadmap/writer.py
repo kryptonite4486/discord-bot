@@ -42,7 +42,8 @@ RULES = """Rules:
 - Advice for the current season comes first when it conflicts with a gap.
 - Do not mention troops, donations, Versus points, kills, or buying anything.
 - Write to the player as "you". Be encouraging and plain.
-- Do not present a possibility as a certainty.
+- Do not present a possibility as a certainty. If you use advice marked (unconfirmed), word it as
+  something guides suggest, like "guides suggest saving for".
 - Plain text only, no Markdown."""
 
 
@@ -71,7 +72,7 @@ def standard_summary(a: Analysis, advice: Sequence[Advice]) -> Summary:
 
 def build_prompt(findings: Sequence[Finding], advice: Sequence[Advice], season: str | None) -> str:
     facts = "\n".join(f"[{f.id}] {f.text} Meaning: {f.meaning}" for f in findings)
-    tips = "\n".join(f"- {a.text}" for a in advice if not a.private)
+    tips = "\n".join(f"- {a.text}{'' if a.confirmed else ' (unconfirmed)'}" for a in advice if not a.private)
     return (
         "You advise a player of the mobile game Last Z about growing their account.\n"
         f"{RULES}\n\n"

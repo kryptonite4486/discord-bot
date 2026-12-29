@@ -3,11 +3,42 @@
   "name": "Dinosaur Origin",
   "known_as": ["Season 3", "Dinosaurs"],
   "length_days": 70,
-  "heroes": [],
-  "facts": [
-    {"id": "s3-length", "status": "unconfirmed", "checked": "2026-12-29",
-     "text": "The season lasts 70 days (10 weeks): in state 700 it started on 2026-11-25, and on 2026-12-29 it had 36 days left.",
-     "sources": ["Operator, 2026-12-29"]}
+  "heroes": [
+    {"name": "Licia", "faction": "Blood Rose", "fact": "s3-heroes"},
+    {"name": "Liliana", "faction": "Wings of Dawn", "fact": "s3-heroes"},
+    {"name": "Dodomeki", "faction": "Guard of Order", "fact": "s3-heroes"}
   ],
-  "advice": []
+  "facts": [
+    {"id": "s3-length", "status": "unconfirmed", "checked": "2026-12-29", "text": "The season lasts 70 days (10 weeks): in state 700 it started on 2026-11-25, and on 2026-12-29 it had 36 days left. Two guides say 91 days.", "sources": ["Operator, 2026-12-29", "https://lastz.gg/guides/season-3-dinosaur-origin", "https://mmediamreza.com/en/last-z/season-4-dinosaur-origin-complete-guide"]},
+    {"id": "s3-heroes", "status": "unconfirmed", "checked": "2026-12-29", "text": "The season's heroes are Licia (Blood Rose), Liliana (Wings of Dawn) and Dodomeki (Guard of Order). Other guides name Yu Chan, Queenie and Amber instead, which may be the same heroes under regional names.", "sources": ["https://lastz.gg/guides/season-3-dinosaur-origin", "https://lastzguides.com/heroes.html"]},
+    {"id": "s3-build-order", "status": "confirmed", "checked": "2026-12-29", "text": "The Biotech Lab and the Bio Greenhouses come before the season's combat buildings.", "sources": ["https://lastz.gg/guides/season-3-dinosaur-origin", "https://lastzguides.com/season-3-dinosaur-origin.html", "https://mmediamreza.com/en/last-z/season-4-dinosaur-origin-complete-guide", "https://michaelwild.com/lastz/seasons/"]},
+    {"id": "s3-diamonds", "status": "confirmed", "checked": "2026-12-29", "text": "Diamonds are best kept for the Trade Hubs.", "sources": ["https://lastz.gg/guides/season-3-dinosaur-origin", "https://mmediamreza.com/en/last-z/season-4-dinosaur-origin-complete-guide", "https://michaelwild.com/lastz/seasons/"]},
+    {"id": "s3-save-before", "status": "unconfirmed", "checked": "2026-12-29", "text": "Bank diamonds, hero fragments, skill books and speedups before a season.", "sources": ["https://michaelwild.com/lastz/seasons/"]},
+    {"id": "s3-support", "status": "confirmed", "checked": "2026-12-29", "text": "Start in Support, and switch to Combat once the Biotech Lab handles level 60 dinosaurs and the season buildings are stable.", "sources": ["https://lastz.gg/guides/season-3-dinosaur-origin", "https://mmediamreza.com/en/last-z/season-4-dinosaur-origin-complete-guide"]},
+    {"id": "s3-hatch", "status": "confirmed", "checked": "2026-12-29", "text": "Hatch of Legends grows through daily tasks, up to level 30. Its bonus ends with the season.", "sources": ["https://lastzguides.com/season-3-dinosaur-origin.html", "https://mmediamreza.com/en/last-z/season-4-dinosaur-origin-complete-guide", "https://michaelwild.com/lastz/seasons/"]},
+    {"id": "s3-eggs", "status": "confirmed", "checked": "2026-12-29", "text": "Ancient Dino Eggs should be spent before the season shop closes.", "sources": ["https://lastzguides.com/season-3-dinosaur-origin.html", "https://michaelwild.com/lastz/seasons/"]},
+    {"id": "s3-leftovers", "status": "disputed", "checked": "2026-12-29", "text": "Leftover Fern Leaves and Cretaceous Scales: one guide says they're lost, another that holding them may pay out.", "sources": ["https://lastzguides.com/season-3-dinosaur-origin.html", "https://michaelwild.com/lastz/seasons/"]},
+    {"id": "s3-boom", "status": "disputed", "checked": "2026-12-29", "text": "Bones & Eggs Boom doubles rewards in the second half, but guides disagree on whether daily attempts are halved too.", "sources": ["https://lastzguides.com/season-3-dinosaur-origin.html", "https://mmediamreza.com/en/last-z/season-4-dinosaur-origin-complete-guide", "https://lastz.gg/guides/season-3-dinosaur-origin"]},
+    {"id": "s3-keep-built", "status": "unconfirmed", "checked": "2026-12-29", "text": "Don't replace a developed hero with an underdeveloped newcomer.", "sources": ["https://lastzguides.com/heroes.html"]},
+    {"id": "s3-weapons", "status": "unconfirmed", "checked": "2026-12-29", "text": "The season heroes are weaker without their exclusive weapons.", "sources": ["https://michaelwild.com/lastz/seasons/", "https://lastz.gg/guides/season-3-dinosaur-origin"]},
+    {"id": "s3-passes", "status": "confirmed", "checked": "2026-12-29", "text": "Wartime Investment and the Season Journey are the paid items guides recommend first.", "sources": ["https://lastz.gg/guides/season-3-dinosaur-origin", "https://mmediamreza.com/en/last-z/season-4-dinosaur-origin-complete-guide"]}
+  ],
+  "advice": [
+    {"id": "s3-hold", "section": "now", "priority": 1, "phases": ["pre-season", "opening"], "draft": true, "replaces": ["close-hero-gap"], "text": "Hold hero fragments and recruitment tickets for {hero}.", "facts": ["s3-heroes"]},
+    {"id": "s3-invest", "section": "now", "priority": 5, "phases": ["middle"], "draft": true, "replaces": ["close-hero-gap"], "text": "Put saved hero fragments into {hero}.", "facts": ["s3-heroes"]},
+    {"id": "s3-finish", "section": "now", "priority": 5, "phases": ["closing"], "draft": true, "replaces": ["close-hero-gap"], "text": "Take your season hero to 4 stars if you're close, then save hero fragments and recruitment tickets for next season.", "facts": ["star-costs"]},
+    {"id": "s3-four-stars", "section": "now", "priority": 12, "phases": ["pre-season", "opening", "middle"], "draft": true, "text": "Take the new hero to 4 stars, not 5: 4 stars takes 475 fragments in total, and the fifth star alone takes 500.", "facts": ["star-costs"]},
+    {"id": "s3-keep-built", "section": "now", "priority": 14, "phases": ["opening", "middle"], "draft": true, "text": "Keep your built heroes in the squad until the new one is stronger.", "facts": ["s3-keep-built"]},
+    {"id": "s3-save", "section": "now", "priority": 16, "phases": ["pre-season"], "draft": true, "replaces": ["close-structure-gap"], "text": "Save diamonds, skill books and speedups, and finish long builds so your builders are free when the season starts.", "facts": ["s3-save-before"]},
+    {"id": "s3-builders", "section": "now", "priority": 16, "phases": ["opening"], "draft": true, "replaces": ["close-structure-gap"], "text": "Build the Biotech Lab and all your Bio Greenhouses before the season's combat buildings.", "facts": ["s3-build-order"]},
+    {"id": "s3-diamonds", "section": "now", "priority": 18, "phases": ["opening", "middle"], "draft": true, "text": "Keep your diamonds for the Trade Hubs.", "facts": ["s3-diamonds"]},
+    {"id": "s3-hatch", "section": "now", "priority": 22, "phases": ["opening", "middle"], "draft": true, "text": "Do the Hatch of Legends tasks every day: missed days don't come back.", "facts": ["s3-hatch"]},
+    {"id": "s3-support", "section": "now", "priority": 24, "phases": ["opening"], "draft": true, "text": "Start in the Support specialization. Combat can wait until mid-season.", "facts": ["s3-support"]},
+    {"id": "s3-combat", "section": "next", "priority": 12, "phases": ["middle"], "draft": true, "text": "Switch from Support to Combat once your Biotech Lab handles level 60 dinosaurs and your season buildings are stable.", "facts": ["s3-support"]},
+    {"id": "s3-eggs", "section": "now", "priority": 20, "phases": ["closing"], "draft": true, "text": "Spend your Ancient Dino Eggs before the season shop closes.", "facts": ["s3-eggs"]},
+    {"id": "s3-hq-later", "section": "next", "priority": 10, "phases": ["pre-season", "opening"], "draft": true, "when": ["hq_behind"], "replaces": ["raise-hq"], "text": "Raise your HQ once the season buildings no longer need the builders.", "facts": ["s3-build-order"]},
+    {"id": "s3-free", "section": "now", "priority": 70, "phases": ["pre-season", "opening", "middle"], "draft": true, "spend": "free", "text": "Build one season hero at a time: the one that matches your main squad, to 4 stars."},
+    {"id": "s3-low", "section": "now", "priority": 70, "phases": ["pre-season", "opening"], "draft": true, "spend": "low", "text": "If you buy anything, guides put Wartime Investment first, then the Season Journey.", "facts": ["s3-passes"]},
+    {"id": "s3-high", "section": "next", "priority": 70, "phases": ["opening", "middle"], "draft": true, "spend": "high", "text": "After the matching hero reaches 4 stars, look at its exclusive weapon before a second hero's stars.", "facts": ["s3-weapons"]}
+  ]
 }

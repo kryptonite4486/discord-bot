@@ -158,6 +158,36 @@ class PlaybookTests(unittest.TestCase):
     def _ids(self, conditions, season, **kw) -> list[str]:
         return [a.id for a in playbook.advice_for(conditions, season, **kw)]
 
+    def test_drafts_wait_for_approval(self) -> None:
+        for key in ("dinosaur-origin", "moonlit-elegy"):
+            season = playbook.season_on(key, START.isoformat(), START)
+            drafts = [a.id for a in playbook.advice_for({"hero_gap"}, season, drafts=True) if a.season]
+            for a in playbook.load()[key]["advice"]:
+                live = {x.id for x in playbook.advice_for({"hero_gap"}, season, spend=a.get("spend"))}
+                self.assertEqual(a.get("draft", False) and a["id"] in live, False, a["id"])
+            self.assertTrue(drafts)
+
+    def test_all_advice_fits_the_card_and_the_writer(self) -> None:
+        conditions = playbook.CONDITIONS - {"balanced"}
+        for key in playbook.seasons():
+            length = playbook.load()[key]["length_days"]
+            for day in (-5, 0, 30, length - 1, length + 5):
+                season = playbook.season_on(key, START.isoformat(), START + timedelta(days=day))
+                for spend in playbook.SPENDS:
+                    advice = playbook.advice_for(conditions, season, spend=spend, drafts=True)
+                    for section in playbook.SECTIONS:
+                        chosen = [a for a in advice if a.section == section]
+                        self.assertEqual(report._bullets(chosen).count("\n"), len(chosen) - 1, (key, day, spend))
+                    for a in advice:
+                        self.assertTrue(a.private or not writer._BANNED.search(a.text), a.id)
+
+    def test_saving_between_seasons_replaces_closing_the_hero_gap(self) -> None:
+        over = playbook.season_on("everfrost", START.isoformat(), START + timedelta(days=60))
+        ids = [a.id for a in playbook.advice_for({"hero_gap"}, over, drafts=True)]
+        self.assertIn("break-hold", ids)
+        self.assertNotIn("close-hero-gap", ids)
+        self.assertNotIn("break-hold", [a.id for a in playbook.advice_for({"hero_gap"}, None, drafts=True)])
+
     def test_season_advice_replaces_gap_advice(self) -> None:
         gaps = {"hero_gap", "hq_behind"}
         season = playbook.season_on("everfrost", START.isoformat(), START)
