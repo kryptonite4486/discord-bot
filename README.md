@@ -32,6 +32,8 @@ docker compose up --build -d
 docker compose logs -f
 ```
 
+Changes are tried on a second, private **testing** bot before they reach this one: see [Build, test, promote](docs/testing-bot.md).
+
 ## Data and backups
 
 Runtime data lives **outside the repo**, so deleting or re-cloning the code never touches it:
@@ -538,7 +540,7 @@ python scripts/benchmark_ocr.py --runs 3 --roster samples/roster.json   # latenc
 
 ### End-to-end tests in Discord
 
-`.claude/skills/discord-e2e/SKILL.md` lets Claude Code test the bot in real Discord through its built-in browser pane, signed in as you, in the control server's test channel only. It runs `/help`, `/ingest batch` (with and without the @mention), the `/ops` views and a clean-up, then checks each result against the bot's logs and database. Uploads use the small fixture `tests/e2e/general_profile_small.jpg` (PrincessPea, HQ 24, Power 65.4M). Ask Claude to "run the Discord end-to-end tests"; sign in yourself if asked, with the QR code from the Discord app.
+`.claude/skills/discord-e2e/SKILL.md` lets Claude Code test the bot in real Discord through its built-in browser pane, signed in as you, in the control server's test channel only, against the testing bot. It runs `/help`, `/ingest batch` (with and without the @mention), the `/ops` views and a clean-up, then checks each result against the bot's logs and database. Uploads use the small fixture `tests/e2e/general_profile_small.jpg` (PrincessPea, HQ 24, Power 65.4M). Ask Claude to "run the Discord end-to-end tests"; sign in yourself if asked, with the QR code from the Discord app.
 
 ## Project layout
 
@@ -555,6 +557,7 @@ bot/
 data/               # placeholder only; the database lives in BOT_DATA_DIR
 Dockerfile
 docker-compose.yml
+docker-compose.testing.yml  # the testing bot, used by scripts/release.sh
 ```
 
 ## Discord developer checklist

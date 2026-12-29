@@ -28,11 +28,18 @@ sent **as them**, so these rules are not optional.
 
 - Server: **LastZ Bot Control Server** (`1556779779280347236`)
 - Test channel: **#bot-testing**, `https://discord.com/channels/1556779779280347236/1556864301262831666`
-- The bot is **LastZ Assistant** (user ID `1554267047918047252`). `/ops`
-  commands only exist in this server.
+- Test the **testing bot**, **LastZ Assistant - Testing** (application ID
+  `1587522132349554690`). Production, **LastZ Assistant** (user ID
+  `1554267047918047252`), is in the same server with the same commands, so check
+  the bot's name on every command and @mention. Test production only if the user
+  asks for that by name.
+- `/ops` commands only exist in this server.
 
 ## Setup each run
 
+0. From the branch's worktree, run `scripts/release.sh test` (it needs a clean,
+   committed branch), and `scripts/release.sh status` to confirm the branch and
+   commit. See `docs/testing-bot.md`.
 1. Use the pane's own size (`resize_window` preset `desktop`). Forcing
    1280x800 has stopped clicks and typing from reaching Discord; widen only
    when something needs it (e.g. the QR code on the login page), then go back.
@@ -43,15 +50,15 @@ sent **as them**, so these rules are not optional.
 ## How to drive Discord
 
 - **Slash command:** click the message box, type the command (e.g.
-  `/ingest batch`), wait for the command list, and pick **LastZ Assistant**'s
+  `/ingest batch`), wait for the command list, and pick **LastZ Assistant - Testing**'s
   entry. Fill each option by clicking it or pressing Tab, typing the value, and
   choosing from the list, then press Enter. Take a screenshot before Enter to
   check the options.
-- **@mention:** type `@LastZ` and click the **LastZ Assistant** member entry
-  (the bot user, `LastZ Assistant#7201`), **not** the `@LastZ Metrics` role
-  below it. A role mention doesn't count.
+- **@mention:** type `@LastZ` and click the **LastZ Assistant - Testing** member
+  entry, **not** production (`LastZ Assistant#7201`) or a role such as
+  `@LastZ Metrics`. A role mention doesn't count.
 - **Before pressing Enter on a message that @mentions the bot**, press
-  **Escape**: Discord opens a "Commands matching @LastZ Assistant …" list,
+  **Escape**: Discord opens a "Commands matching @…" list,
   and Enter would run the highlighted command (e.g. `/ops purges`) instead of
   sending the message. Screenshot to check the list is gone.
 - **Optional slash options:** when Discord shows an "Options" list you don't
@@ -105,13 +112,13 @@ Bot logs for the run. Use a relative window, or end the timestamp with `Z`:
 without it Docker reads the time as local, not UTC, and returns nothing.
 
 ```bash
-docker compose logs --since 20m --no-color | grep -vE "voice will NOT|OCR batch progress"
+docker logs --since 20m lastz-assistant-testing 2>&1 | grep -vE "voice will NOT|OCR batch progress"
 ```
 
 Database (read-only):
 
 ```bash
-docker compose exec -T discord-bot python -c "
+docker exec lastz-assistant-testing python -c "
 import sqlite3; c = sqlite3.connect('file:/app/data/weekly.db?mode=ro', uri=True)
 print(c.execute(\"select PlayerName, MetricType, Value, WeekStart from WeeklyMetrics where GuildId='1556779779280347236' order by UpdatedAt desc limit 10\").fetchall())
 print(c.execute(\"select * from UsageLedger where GuildId='1556779779280347236'\").fetchall())"
@@ -124,14 +131,14 @@ Run the ones the user asks for; "all" means this list in order.
 1. **Help:** `/help` replies with the command list ("LastZ Assistant — Commands").
 2. **Batch, happy path:** `/ingest batch dataset:general week:current`, then a
    message with the fixture attached and an @mention of the bot, then
-   `@LastZ Assistant done`.
+   `@LastZ Assistant - Testing done`.
    - Discord: the "Batch OCR armed" message, ✅ on the upload message, a batch summary.
    - Logs: `Batch OCR starting`, `OCR batch start: 1 image(s)`,
      `Vision OCR kind=general rows=1 metrics=2`, `OCR saved 2 rows`.
    - DB: PrincessPea `HQLevel` 24 and `Power` 65400000 for this week; a
      `UsageLedger` row with `ocr_images` 1.
 3. **Batch, missed mention:** `/ingest batch dataset:general`, then the fixture
-   **without** an @mention, then `@LastZ Assistant done`.
+   **without** an @mention, then `@LastZ Assistant - Testing done`.
    - Discord: one private hint "I can't see messages that don't @mention me…",
      then "No images received… 1 message(s) were ignored…".
    - Logs: `Batch ignored a message without a bot mention`.
@@ -143,7 +150,12 @@ Run the ones the user asks for; "all" means this list in order.
    `/data delete by …`. DB: no rows left for the control server, and the other
    servers' row counts unchanged.
 
-Last full run: 2026-10-06, all five passed.
+Last full run: 2026-10-06 on production, all five passed.
 
 Finish with a short pass/fail table per case, quoting the log line or database
 row that proves each result.
+
+If everything the change needs passed, record it with
+`scripts/release.sh pass "cases run"`. Don't record a pass with a failed or
+skipped case the change depends on. Promoting is a separate step that needs the
+user's go-ahead.

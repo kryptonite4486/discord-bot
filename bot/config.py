@@ -73,6 +73,14 @@ def _heartbeat_url() -> str | None:
     return raw or None
 
 
+PRODUCTION_INSTANCE = "production"
+
+
+def _bot_instance() -> str:
+    """Which copy of the bot this is (docs/testing-bot.md). Empty: production."""
+    return os.getenv("BOT_INSTANCE", "").strip().lower() or PRODUCTION_INSTANCE
+
+
 DEFAULT_PLANNER_URL = "https://lastz-territory-planner.pages.dev"
 # Invite to the support server's #help channel, linked from /help and /premium.
 DEFAULT_SUPPORT_URL = "https://discord.gg/MM4KnfggUq"
@@ -134,6 +142,12 @@ class Settings:
     # OCR model. Off: the standard summary (bot/roadmap/writer.py).
     roadmap_llm_enabled: bool = False
     roadmap_llm_model: str = ""
+    # "production", or e.g. "testing" for the second Discord application.
+    bot_instance: str = PRODUCTION_INSTANCE
+
+    @property
+    def is_production(self) -> bool:
+        return self.bot_instance == PRODUCTION_INSTANCE
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -147,6 +161,13 @@ class Settings:
         default_week = os.getenv("DEFAULT_WEEK_START", "").strip() or None
         _check_ocr_engine()
         vision_base, vision_model, vision_api_key, vision_timeout = load_vision_env()
+        instance = _bot_instance()
+        dev_guild_id = _optional_int("DEV_GUILD_ID")
+        if instance != PRODUCTION_INSTANCE and not dev_guild_id:
+            raise RuntimeError(
+                f"BOT_INSTANCE={instance!r} requires DEV_GUILD_ID: a non-production "
+                "bot registers its commands in that one server only, never globally."
+            )
 
         return cls(
             discord_token=token,
@@ -162,7 +183,7 @@ class Settings:
             ocr_images_per_upload=max(1, _optional_int("OCR_IMAGES_PER_UPLOAD") or 4),
             default_week_start=default_week,
             log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
-            dev_guild_id=_optional_int("DEV_GUILD_ID"),
+            dev_guild_id=dev_guild_id,
             control_guild_id=_optional_int("CONTROL_GUILD_ID"),
             bot_owner_ids=_int_set("BOT_OWNER_IDS"),
             legacy_guild_id=(
@@ -208,6 +229,7 @@ class Settings:
             ),
             roadmap_llm_enabled=_env_bool("ROADMAP_LLM_ENABLED", False),
             roadmap_llm_model=os.getenv("ROADMAP_LLM_MODEL", "").strip(),
+            bot_instance=instance,
         )
 
 
