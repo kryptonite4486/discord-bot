@@ -115,8 +115,7 @@ class DataChannelSelectView(discord.ui.View):
 
 ROADMAP_NEEDS_DETAILED = (
     "Roadmaps need detailed player stats (each member's Structure, Tech, Hero and Mod "
-    "Vehicle Power), which aren't enabled in this server yet. Ask in the support server "
-    "(`/help` has the link)."
+    "Vehicle Power), which aren't available right now."
 )
 # The longest a roadmap waits for its written summary: queue, loading the
 # model and writing. After that it goes out with the standard summary.
@@ -886,9 +885,6 @@ class Reports(commands.Cog):
         """Why this person can't see detailed stats here, as /detailed decides it."""
         detailed = self.bot.get_cog("Detailed")
         if detailed is None:
-            return ROADMAP_NEEDS_DETAILED
-        s = self.bot.settings
-        if interaction.guild_id not in {*s.detailed_guild_ids, s.control_guild_id}:
             return ROADMAP_NEEDS_DETAILED
         return detailed.refusal(interaction.guild_id, interaction.user.id)
 

@@ -37,11 +37,12 @@ FEATURE_NAMES = {
     "clean_charts": "charts without the Free-plan watermark",
     "export": "CSV and JSON exports (`/data export`)",
     "cross_server_trivia": "cross-server trivia matches",
+    "detailed_stats": "detailed player stats (`/detailed`)",
     "roadmaps": "player roadmaps (`/report roadmap`)",
 }
 
 # Features that need their plan even while TIERS_ENFORCED is off.
-ALWAYS_ENFORCED = frozenset({"roadmaps"})
+ALWAYS_ENFORCED = frozenset({"detailed_stats", "roadmaps"})
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,9 @@ class TierPolicy:
     name: str  # shown to users
     rank: int
     ocr_images_per_week: int
+    # /detailed screenshots, counted apart from the ones above: one per player,
+    # so tracking many alliances would otherwise use up /ingest's.
+    detailed_images_per_week: int = 0
     # Weeks of history reports show, counting the current week; None = all.
     # Older weeks are hidden, never deleted.
     history_weeks: int | None = None
@@ -87,8 +91,9 @@ FULL = TierPolicy(
     "Command",
     2,
     ocr_images_per_week=1000,
+    detailed_images_per_week=2500,
     max_channels=None,
-    features=MID.features | {"multi_channel_reports", "cross_server_trivia", "roadmaps"},
+    features=MID.features | {"multi_channel_reports", "cross_server_trivia", "detailed_stats", "roadmaps"},
     queue_priority=2,
 )
 TIERS = {t.key: t for t in (FREE, MID, FULL)}
@@ -226,7 +231,7 @@ class Tiers:
         self.db = db
         self.enforced = enforced
         self._cache: dict[str, tuple[float, TierStatus]] = {}
-        self._ocr_in_flight: dict[str, int] = {}
+        self._ocr_in_flight: dict[tuple[str, bool], int] = {}  # (guild, detailed)
 
     def invalidate(self, guild_id: str | None = None) -> None:
         if guild_id is None:
@@ -322,24 +327,37 @@ class Tiers:
             return FULL
         return (await self.status(guild_id)).policy
 
-    async def ocr_used_this_week(self, guild_id: str) -> int:
+    async def ocr_used_this_week(self, guild_id: str, *, detailed: bool = False) -> int:
+        """Images counted against this week's /detailed allowance, or against
+        the one for everything else."""
         since = quota_week_start().isoformat()
-        return int(await self.db.usage_total(guild_id, since, "ocr_images"))
+        in_detailed = await self.db.usage_total(guild_id, since, "detailed_images")
+        if detailed:
+            return int(in_detailed)
+        # ocr_images is every image, /detailed's included.
+        return int(await self.db.usage_total(guild_id, since, "ocr_images") - in_detailed)
 
-    async def reserve_ocr(self, guild_id: str, wanted: int) -> tuple[int, int, int]:
+    async def reserve_ocr(
+        self, guild_id: str, wanted: int, *, detailed: bool = False
+    ) -> tuple[int, int, int]:
         """Reserve up to ``wanted`` OCR images; return (allowed, used, limit).
 
-        ``used`` counts this week's finished images plus ones still being
-        processed. Call release_ocr(guild_id, allowed) once the batch is done.
+        ``detailed`` uses /detailed's own weekly allowance. ``used`` counts
+        this week's finished images plus ones still being processed. Call
+        release_ocr with ``allowed`` and the same ``detailed`` once the batch
+        is done.
         """
         status = await self.status(guild_id)
-        limit = status.policy.ocr_images_per_week
-        used = await self.ocr_used_this_week(guild_id) + self._ocr_in_flight.get(guild_id, 0)
+        policy, key = status.policy, (guild_id, detailed)
+        limit = policy.detailed_images_per_week if detailed else policy.ocr_images_per_week
+        used = await self.ocr_used_this_week(guild_id, detailed=detailed)
+        used += self._ocr_in_flight.get(key, 0)
         allowed = max(0, min(wanted, limit - used))
         if allowed < wanted and not self.enforced:
             log.info(
-                "OCR quota (not enforced): guild %s on %s would get %d of %d image(s) "
+                "%s quota (not enforced): guild %s on %s would get %d of %d image(s) "
                 "(%d/%d used this week)",
+                "Detailed" if detailed else "OCR",
                 guild_id,
                 status.policy.name,
                 allowed,
@@ -348,15 +366,16 @@ class Tiers:
                 limit,
             )
             allowed = wanted
-        self._ocr_in_flight[guild_id] = self._ocr_in_flight.get(guild_id, 0) + allowed
+        self._ocr_in_flight[key] = self._ocr_in_flight.get(key, 0) + allowed
         return allowed, used, limit
 
-    def release_ocr(self, guild_id: str, reserved: int) -> None:
-        left = self._ocr_in_flight.get(guild_id, 0) - reserved
+    def release_ocr(self, guild_id: str, reserved: int, *, detailed: bool = False) -> None:
+        key = (guild_id, detailed)
+        left = self._ocr_in_flight.get(key, 0) - reserved
         if left > 0:
-            self._ocr_in_flight[guild_id] = left
+            self._ocr_in_flight[key] = left
         else:
-            self._ocr_in_flight.pop(guild_id, None)
+            self._ocr_in_flight.pop(key, None)
 
 
 def upgrade_message(feature: str, status: TierStatus) -> str:

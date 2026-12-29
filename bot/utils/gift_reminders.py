@@ -114,6 +114,11 @@ def format_trial_heads_up(trial: dict[str, Any], after: TierStatus, *, enforced:
         f"• screenshots: {plan.ocr_images_per_week:,} a week instead of "
         f"{trial_plan.ocr_images_per_week:,}",
     ]
+    if plan.detailed_images_per_week != trial_plan.detailed_images_per_week:
+        lines.append(
+            f"• `/detailed` screenshots: {plan.detailed_images_per_week:,} a week instead of "
+            f"{trial_plan.detailed_images_per_week:,}"
+        )
     if plan.history_weeks != trial_plan.history_weeks:
         lines.append(
             f"• reports show the last {plan.history_weeks} weeks; older weeks are hidden, "

@@ -22,7 +22,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from bot.utils.backup import create_backup
-from bot.utils.export import build_export, upload_limit
+from bot.utils.export import build_detailed_export, build_export, upload_limit
 from bot.utils.guild import (
     channel_display_name,
     channel_id_from_interaction,
@@ -404,11 +404,17 @@ class Data(commands.Cog):
         if tiers is not None:
             min_week, status = await tiers.history_window(guild_id)
             if min_week is not None and (start is None or start < min_week):
+                older = set(
+                    await self.bot.db.hidden_weeks(guild_id, min_week, channel_id=channel_id)
+                )
+                if server:
+                    older |= {
+                        a["week"] for a in await self.bot.db.detailed_alliances(guild_id)
+                        if a["week"] < min_week
+                    }
                 hidden = [
                     w
-                    for w in await self.bot.db.hidden_weeks(
-                        guild_id, min_week, channel_id=channel_id
-                    )
+                    for w in sorted(older)
                     if (start is None or w >= start) and (end is None or w <= end)
                 ]
                 note = hidden_weeks_note(hidden, status)
@@ -420,7 +426,7 @@ class Data(commands.Cog):
             else channel_display_name(interaction.guild, channel_id)
         )
         weeks = week_range_text(start, end)
-        result = None
+        result = detailed = None
         if start is None or end is None or start <= end:  # the window can pass to_week
             result = await build_export(
                 self.bot.db, guild_id, interaction.guild, fmt=fmt,
@@ -435,7 +441,18 @@ class Data(commands.Cog):
                     ephemeral=True,
                 )
                 return
-        if result is None or not result.rows:
+            if server:  # not tied to a channel
+                detailed = await build_detailed_export(
+                    self.bot.db, guild_id, interaction.guild, fmt=fmt,
+                    from_week=start, to_week=end,
+                )
+                if detailed is None:
+                    note += (
+                        "\n⚠️ The detailed player stats are too big to upload. Export "
+                        "fewer weeks with `from_week` and `to_week` to get them."
+                    )
+                    note = note.strip()
+        if (result is None or not result.rows) and (detailed is None or not detailed.rows):
             text = f"Nothing is stored for {where}{weeks}."
             await interaction.followup.send(
                 text + (f"\n{note}" if note else ""), ephemeral=True
@@ -457,6 +474,13 @@ class Data(commands.Cog):
             file=discord.File(io.BytesIO(result.data), filename=result.filename),
             ephemeral=True,
         )
+        if detailed is not None and detailed.rows:
+            # A message of its own: the upload limit covers a message's files together.
+            await interaction.followup.send(
+                f"**{detailed.rows}** row(s) of detailed player stats (`/detailed`){weeks}.",
+                file=discord.File(io.BytesIO(detailed.data), filename=detailed.filename),
+                ephemeral=True,
+            )
 
     async def cog_app_command_error(
         self,

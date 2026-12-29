@@ -52,7 +52,7 @@
       "id": "1557766045975060620",
       "name": "Command Tier",
       "price_usd": 19.99,
-      "description": "For alliances that track everything: 1,000 screenshots a week, unlimited channels and history, server-wide reports and the top queue spot.",
+      "description": "For alliances that track everything: 1,000 screenshots a week, detailed stats for whole alliances, and unlimited channels and history.",
       "benefits": [
         {
           "emoji": "📸",
@@ -80,14 +80,16 @@
           "features": ["advanced_reports", "clean_charts", "name_tools", "export"]
         },
         {
-          "emoji": "🧠",
-          "name": "5,000+ trivia questions",
-          "description": "The extended trivia bank from Open Trivia DB, on top of the standard and Last Z questions."
+          "emoji": "🔬",
+          "name": "Detailed player stats and roadmaps",
+          "description": "Power breakdowns of whole alliances, rivals too, with 2,500 extra screenshots a week just for them, plus growth roadmaps for players.",
+          "limits": {"detailed_images_per_week": 2500},
+          "features": ["detailed_stats", "roadmaps"]
         },
         {
           "emoji": "⚔️",
-          "name": "Cross-server trivia",
-          "description": "Challenge other servers to trivia matches.",
+          "name": "Cross-server trivia, 5,000+ questions",
+          "description": "Challenge other servers to trivia matches, with the extended question bank from Open Trivia DB.",
           "features": ["cross_server_trivia"]
         }
       ]

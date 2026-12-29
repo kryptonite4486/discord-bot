@@ -5,7 +5,8 @@ the build order, with Everfrost as the only season). The design below is kept as
 written; where the build differs, this list wins:
 
 - **Command:** `/report roadmap`, not `/detailed roadmap`. Command plan only,
-  enforced even while `TIERS_ENFORCED` is off. The server also needs `/detailed`.
+  enforced even while `TIERS_ENFORCED` is off. It reads `/detailed` data,
+  which is on Command too.
 - **Setup:** `season` and `season_start` options on `/setup`, not a new command.
   The stats channel, arena channel and home alliance settings weren't needed: the
   channel holding most of the player's alliance is used, and any captured player
@@ -244,7 +245,7 @@ describes trade-offs and never tells anyone to spend money.
 - **Private by default**, like the rest of `/detailed`.
 - **Share** posts the player version, without activity concerns or spend.
 - **Leader notes** adds activity, privately, and requires Manage Server. Every
-  member of a listed server can use `/detailed`, so this check is essential.
+  member of a Command server can use `/detailed`, so this check is essential.
 - Roadmaps are only for players in the home alliance.
 
 ## Model step (optional)
