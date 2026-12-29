@@ -21,12 +21,13 @@ from bot.cogs.server_setup import ServerSetup  # noqa: E402
 from bot.db import Database  # noqa: E402
 from bot.main import LastZAssistant  # noqa: E402
 from bot.utils.channel_rules import channel_rule, interaction_channel_ids  # noqa: E402
-from bot.utils.report_channel import ReportChannelUnavailable, send_to_report_channel  # noqa: E402
+from bot.utils.report_channel import ReportChannelUnavailable, send_notice, send_to_report_channel  # noqa: E402
 
 TRIVIA, DATA = "500", "600"
 UNSET = {
     "trivia_channel_id": None, "report_channel_id": None, "default_week": None,
     "season": None, "season_start": None, "state": None, "report_visibility": None,
+    "notices_off": False,
 }
 
 
@@ -277,9 +278,20 @@ class SetupCommandTests(_DbCase):
         await self._run(trivia_channel=_channel(500))
         self.assertEqual(await self.db.report_channel_id("1"), "700")
         text = await self._run(clear_report_channel=True, default_week=_week("default"))
-        self.assertIn("Report channel: not set", text)
+        self.assertIn("never posts on its own", text)
         self.assertIn("Default week: not set", text)
-        self.assertEqual(await self.db.guild_settings("1"), {**UNSET, "trivia_channel_id": "500"})
+        self.assertEqual(
+            await self.db.guild_settings("1"),
+            {**UNSET, "trivia_channel_id": "500", "notices_off": True},
+        )
+        await self._run(report_channel=_channel(700))
+        self.assertFalse((await self.db.guild_settings("1"))["notices_off"])
+
+    async def test_clearing_an_unset_report_channel_turns_notices_off(self) -> None:
+        self.assertIn("trial's reminder", await self._run())
+        self.assertIn("never posts on its own", await self._run(clear_report_channel=True))
+        self.assertIn("never posts on its own", await self._run())
+        self.assertTrue((await self.db.guild_settings("1"))["notices_off"])
 
     async def test_report_visibility(self) -> None:
         self.assertIn("Report visibility: private", await self._run())
@@ -356,6 +368,53 @@ class SendToReportChannelTests(_DbCase):
         with self.assertRaisesRegex(ReportChannelUnavailable, "lacks Send Messages"):
             await send_to_report_channel(_FakeBot(self.db, {700: channel}), "1", content="hi")
         channel.send.assert_not_awaited()
+
+
+class NoticeFallbackTests(_DbCase):
+    """send_notice: the report channel, else the welcome channel."""
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.db = Database(self.path)
+        await self.db.connect()
+
+    async def asyncTearDown(self) -> None:
+        await self.db.close()
+        await super().asyncTearDown()
+
+    def _bot(self, channels=None, *, system=None):
+        bot = _FakeBot(self.db, channels)
+        bot._guild.system_channel = system
+        bot._guild.text_channels = []
+        return bot
+
+    async def test_prefers_the_report_channel(self) -> None:
+        report, system = _channel(700), _channel(800)
+        await self.db.set_report_channel("1", "700")
+        await send_notice(self._bot({700: report}, system=system), "1", content="hi")
+        report.send.assert_awaited_once_with(content="hi")
+        system.send.assert_not_awaited()
+
+    async def test_falls_back_when_unset_deleted_or_unusable(self) -> None:
+        locked = _channel(700, can_post=False)
+        for channel_id, channels in ((None, {}), ("700", {}), ("700", {700: locked})):
+            with self.subTest(channel_id=channel_id, channels=channels):
+                system = _channel(800)
+                await self.db.set_report_channel("1", channel_id)
+                await send_notice(self._bot(channels, system=system), "1", content="hi")
+                system.send.assert_awaited_once_with(content="hi")
+        locked.send.assert_not_awaited()
+
+    async def test_silent_once_an_admin_cleared_it(self) -> None:
+        system = _channel(800)
+        await self.db.clear_report_channel("1")
+        with self.assertRaises(ReportChannelUnavailable):
+            await send_notice(self._bot(system=system), "1", content="hi")
+        system.send.assert_not_awaited()
+
+    async def test_nowhere_to_post(self) -> None:
+        with self.assertRaises(ReportChannelUnavailable):
+            await send_notice(self._bot(system=_channel(800, can_post=False)), "1", content="hi")
 
 
 class GrantNotifyTests(_DbCase):

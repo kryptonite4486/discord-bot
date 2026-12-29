@@ -81,11 +81,18 @@ def describe_settings(
             f"• Report channel: <#{report_channel_id}>. The bot posts notices "
             "for this server there, such as gifted plans."
         )
-    else:
+    elif settings.get("notices_off"):
         report = (
             "• Report channel: not set, so the bot never posts on its own. "
             "Set one with `/setup report_channel:#channel` to get notices "
             "such as gifted plans."
+        )
+    else:
+        report = (
+            "• Report channel: not set, so the bot posts only a trial's reminder "
+            "and a new subscription's thank-you, in the channel it said hello in. "
+            "Choose where notices go with `/setup report_channel:#channel`, or turn "
+            "them off with `/setup clear_report_channel:True`."
         )
     if settings.get("report_visibility") == "public":
         visibility = (
@@ -233,8 +240,10 @@ class ServerSetup(commands.Cog):
             new["trivia_channel_id"] = None
         if report_channel is not None:
             new["report_channel_id"] = str(report_channel.id)
+            new["notices_off"] = False
         elif clear_report_channel:
             new["report_channel_id"] = None
+            new["notices_off"] = True
         if report_visibility is not None:
             new["report_visibility"] = "public" if report_visibility.value == "public" else None
         if default_week is not None:
@@ -262,6 +271,9 @@ class ServerSetup(commands.Cog):
                     "/setup by %s in guild %s: %s %s -> %s",
                     interaction.user.id, guild_id, key, current[key] or "none", new[key] or "none",
                 )
+        if clear_report_channel:
+            # Even if none was set: it's also how an admin turns notices off.
+            await db.clear_report_channel(guild_id)
         note = await self._share_season_date(guild_id, current, new)
         settings = getattr(self.bot, "settings", None)
         season_now = await states.guild_season(db, new, game_today())

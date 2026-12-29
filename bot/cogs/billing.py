@@ -9,7 +9,7 @@ import discord
 from discord.ext import commands
 
 from bot.utils.billing import Billing, DiscordEntitlement
-from bot.utils.report_channel import ReportChannelUnavailable, send_to_report_channel
+from bot.utils.report_channel import ReportChannelUnavailable, send_notice
 from bot.utils.skus import tier_for_sku
 from bot.utils.tiers import TIERS
 
@@ -42,7 +42,7 @@ class BillingEvents(commands.Cog):
         if await self._event(entitlement) != "added" or entitlement.guild_id is None:
             return
         try:
-            await send_to_report_channel(
+            await send_notice(
                 self.bot, str(entitlement.guild_id),
                 content=thanks_message(tier_for_sku(entitlement.sku_id)),
             )

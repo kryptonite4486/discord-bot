@@ -215,7 +215,7 @@ class EventTests(_Case):
 
     async def test_create_posts_thanks_once(self) -> None:
         cog = self._cog()
-        with patch("bot.cogs.billing.send_to_report_channel", new=AsyncMock()) as send:
+        with patch("bot.cogs.billing.send_notice", new=AsyncMock()) as send:
             await cog.on_entitlement_create(self._discord_ent())
             await cog.on_entitlement_create(self._discord_ent())  # duplicate event
         send.assert_awaited_once()
@@ -224,7 +224,7 @@ class EventTests(_Case):
 
     async def test_update_and_delete(self) -> None:
         cog = self._cog()
-        with patch("bot.cogs.billing.send_to_report_channel", new=AsyncMock()):
+        with patch("bot.cogs.billing.send_notice", new=AsyncMock()):
             await cog.on_entitlement_create(self._discord_ent())
         await cog.on_entitlement_update(self._discord_ent(ends_at=NOW - timedelta(days=30)))
         self.assertEqual((await self.status()).policy, FREE)
