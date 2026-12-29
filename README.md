@@ -15,7 +15,7 @@ Discord bot for Last Z alliances: a modular **discord.py** bot that ingests week
 ## Quick start (Docker)
 
 1. Create a Discord application/bot. No privileged intents are needed; leave **Message Content Intent** off.
-2. Invite the bot with `applications.commands` + `bot` scopes (Send Messages, Attach Files, Read Message History).
+2. Invite the bot with `applications.commands` + `bot` scopes (View Channels, Send Messages, Embed Links, Attach Files, Read Message History).
 3. Configure env:
 
 ```bash
@@ -568,5 +568,5 @@ docker-compose.testing.yml  # the testing bot, used by scripts/release.sh
 2. Copy token → `DISCORD_TOKEN`
 3. Privileged Gateway Intents: leave all **off** (the bot requests none)
 4. OAuth2 URL Generator: scopes `bot` + `applications.commands`
-5. Permissions: Send Messages, Embed Links, Attach Files, Read Message History, Use Application Commands
+5. Permissions: View Channels, Send Messages, Embed Links, Attach Files, Read Message History (`117760`)
 6. Commands register globally on every start. If they are missing or listed twice, run `/ops sync` in the control server. Set `DEV_GUILD_ID` only on a development bot: commands then go to that one server instead, for instant updates

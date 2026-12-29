@@ -1,6 +1,6 @@
 # Monetization Plan — LastZ Assistant
 
-Status: started 2026-10-05. Phase 0 is done and Phase 1 is built (with `TIERS_ENFORCED` off). Phase 2 billing code is built (2026-10-08, with `BILLING_ENABLED` off); test purchases on the testing bot are still to do (§4, "Testing purchases").
+Status: started 2026-10-05. Phases 0 to 2 are done: both plans went on sale and tier limits were switched on 2026-12-29. Phase 3 (launch) is next.
 
 ## To do
 
@@ -9,11 +9,11 @@ In order:
 1. [x] Give the testing bot its own SKUs, and let `skus.json` and `scripts/sync_skus.py` handle both apps (2026-12-29).
 2. [x] Test entitlements on the testing bot (§4, "Testing purchases", step 1; 2026-12-29).
 3. [x] Live 100%-off purchases on the testing bot: buy, upgrade, cancel (2026-12-29). Two checks wait on the calendar: 2027-01-29 and 2027-02-05 (step 2).
-4. [ ] Go on sale: production checked and both SKUs published 2026-12-29 (step 3). `BILLING_ENABLED=true` takes effect at the next production restart.
-5. [ ] Switch `TIERS_ENFORCED` on, only when the operator says so (§7, Phase 1).
+4. [x] Go on sale: SKUs published and `BILLING_ENABLED=true` in production (2026-12-29). Still to check: the live subscribe buttons in a server without a gift (step 3).
+5. [x] Switch `TIERS_ENFORCED` on (2026-12-29).
 6. [ ] Set the final quotas from `/ops capacity days:28` (§2 item 14, open decision 3).
 7. [ ] Decide on hosting: stay on the Mac Studio or move the bot to a VPS (open decision 2).
-8. [ ] Launch: App Directory listing (§7, Phase 3).
+8. [ ] Launch: publish the updated website, set the app's default install link to `bot` + `applications.commands` with permissions `117760` (it only asks for commands today), then the App Directory listing (§7, Phase 3).
 
 ## 1. Where the bot is today
 
@@ -155,7 +155,7 @@ Purchases are tried on the testing bot (`docs/testing-bot.md`) first, so nothing
 **3. Production, before selling**
 - [x] *Passed 2026-12-29.* One test entitlement in the support server, then remove it.
 - [x] *Done 2026-12-29.* Copy the current `skus.json` text and the images in `assets/skus/` into the portal, and publish both SKUs (Store and API).
-- [ ] Set `BILLING_ENABLED=true`, check the buttons in a server without a gift, and buy once at 100% off as a team member. Cancel it afterwards.
+- [ ] `BILLING_ENABLED=true` is set (2026-12-29); check the buttons in a server without a gift, and buy once at 100% off as a team member. Cancel it afterwards.
 
 **Fallback** if you aren't eligible or prefer it: Stripe Checkout plus a webhook (needs a small always-on HTTPS endpoint, so not the home Mac), or Patreon tiers linked by guild ID. Both write into the same `GuildEntitlement` table.
 
