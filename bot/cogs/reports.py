@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
-from dataclasses import dataclass
+from collections import OrderedDict
+from dataclasses import dataclass, replace
 
 import discord
 from discord import app_commands
@@ -13,6 +14,12 @@ from discord.ext import commands
 
 from bot.config import resolve_metric
 from bot.reporting import charts, formatters
+from bot.reporting import roadmap as roadmap_report
+from bot.reporting.detailed import partial_captures
+from bot.roadmap import playbook, rules, writer
+from bot.roadmap.data import find_player, latest_week, player_labels, weekly_metrics
+from bot.utils.fair_queue import FairQueue
+from bot.utils.gametime import game_today
 from bot.utils.guild import (
     channel_id_from_interaction,
     channel_name_map,
@@ -106,11 +113,80 @@ class DataChannelSelectView(discord.ui.View):
         self.selected = None
 
 
+ROADMAP_NEEDS_DETAILED = (
+    "Roadmaps need detailed player stats (each member's Structure, Tech, Hero and Mod "
+    "Vehicle Power), which aren't enabled in this server yet. Ask in the support server "
+    "(`/help` has the link)."
+)
+# The longest a roadmap waits for its written summary: queue, loading the
+# model and writing. After that it goes out with the standard summary.
+ROADMAP_SUMMARY_SECONDS = 60.0
+MAX_CACHED_SUMMARIES = 200
+
+FACTION_CHOICES = [app_commands.Choice(name=f, value=f) for f in playbook.factions()]
+SPEND_CHOICES = [
+    app_commands.Choice(name="Free to play", value="free"),
+    app_commands.Choice(name="Low spend", value="low"),
+    app_commands.Choice(name="High spend", value="high"),
+]
+
+
+@dataclass(frozen=True)
+class Roadmap:
+    """One finished roadmap, kept for its Share and Leader notes buttons."""
+
+    analysis: rules.Analysis
+    card: discord.Embed
+    shared_card: discord.Embed
+    chart: bytes | None
+
+    def files(self) -> list[discord.File]:
+        return [discord.File(io.BytesIO(self.chart), filename="roadmap.png")] if self.chart else []
+
+
+class RoadmapView(discord.ui.View):
+    """Under a private roadmap: post it in the channel, or read leader notes."""
+
+    def __init__(self, roadmap: Roadmap, *, leader: bool) -> None:
+        super().__init__(timeout=840)  # an ephemeral reply can be edited for 15 minutes
+        self.roadmap = roadmap
+        if not leader:
+            self.remove_item(self.leader_notes)
+
+    @discord.ui.button(label="Share in this channel", style=discord.ButtonStyle.primary)
+    async def share(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        button.disabled = True
+        button.label = "Shared"
+        await interaction.response.edit_message(view=self)
+        try:
+            await interaction.followup.send(
+                embed=self.roadmap.shared_card,
+                files=self.roadmap.files(),
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        except discord.HTTPException:
+            log.exception("Couldn't share a roadmap")
+            await interaction.followup.send("I couldn't post it in this channel.", ephemeral=True)
+
+    @discord.ui.button(label="Leader notes", style=discord.ButtonStyle.secondary)
+    async def leader_notes(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+        # Checked again here: permissions can change while the card is open.
+        if not interaction.permissions.manage_guild:
+            text = "Leader notes need the Manage Server permission."
+        else:
+            text = roadmap_report.leader_text(self.roadmap.analysis)
+        await interaction.response.send_message(
+            text, ephemeral=True, allowed_mentions=discord.AllowedMentions.none()
+        )
+
+
 class Reports(commands.Cog):
     """On-demand analytical reports."""
 
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
+        # Model summaries by prompt, so running a roadmap again is instant.
+        self._summaries: OrderedDict[str, writer.Summary] = OrderedDict()
 
     report = app_commands.Group(name="report", description="Generate weekly metric reports")
 
@@ -803,6 +879,150 @@ class Reports(commands.Cog):
         )
         headline = formatters.leaderboard_headline(metric_type, str(resolved_week), rows)
         await self._send_text(interaction, text, file=file, headline=headline)
+
+    # ---- roadmap
+
+    def _detailed_refusal(self, interaction: discord.Interaction) -> str | None:
+        """Why this person can't see detailed stats here, as /detailed decides it."""
+        detailed = self.bot.get_cog("Detailed")
+        if detailed is None:
+            return ROADMAP_NEEDS_DETAILED
+        s = self.bot.settings
+        if interaction.guild_id not in {*s.detailed_guild_ids, s.control_guild_id}:
+            return ROADMAP_NEEDS_DETAILED
+        return detailed.refusal(interaction.guild_id, interaction.user.id)
+
+    @report.command(name="roadmap", description="One player's growth plan (Command plan)")
+    @app_commands.describe(
+        player="Player name",
+        faction="Their main squad's faction, to name the season hero to save for",
+        spend="Tailors the advice. Only you see this part; it isn't stored or shared",
+    )
+    @app_commands.choices(faction=FACTION_CHOICES, spend=SPEND_CHOICES)
+    @requires_feature("roadmaps")
+    async def report_roadmap(
+        self,
+        interaction: discord.Interaction,
+        player: str,
+        faction: app_commands.Choice[str] | None = None,
+        spend: app_commands.Choice[str] | None = None,
+    ) -> None:
+        refusal = self._detailed_refusal(interaction)
+        if refusal is not None:
+            await interaction.response.send_message(refusal, ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        guild_id = guild_id_from_interaction(interaction)
+        try:
+            roadmap = await self.build_roadmap(
+                guild_id,
+                player,
+                faction=faction.value if faction else None,
+                spend=spend.value if spend else None,
+            )
+        except LookupError as exc:
+            await interaction.followup.send(
+                str(exc), ephemeral=True, allowed_mentions=discord.AllowedMentions.none()
+            )
+            return
+        await interaction.followup.send(
+            embed=roadmap.card,
+            files=roadmap.files(),
+            view=RoadmapView(roadmap, leader=interaction.permissions.manage_guild),
+            ephemeral=True,
+        )
+
+    async def build_roadmap(
+        self, guild_id: str, name: str, *, faction: str | None = None, spend: str | None = None
+    ) -> Roadmap:
+        """Raises LookupError, with a message for the user, if there's no such player."""
+        db = self.bot.db
+        alliances = await db.detailed_alliances(guild_id)
+        week = latest_week(alliances)
+        if week is None:
+            raise LookupError("No detailed stats yet. Import an alliance with `/detailed import` first.")
+        # The latest capture of each player's alliance may be an earlier week.
+        row, rows = await find_player(db, guild_id, name, alliances)
+        weekly = await weekly_metrics(db, guild_id, row, rows)
+        partial = partial_captures(rows, alliances)
+        settings = await db.guild_settings(guild_id)
+        today = game_today()
+        season = playbook.season_on(settings["season"], settings["season_start"], today)
+        analysis = rules.analyse(row, rows, weekly, partial=partial)
+        advice = playbook.advice_for(analysis.conditions, season, faction=faction, spend=spend)
+        lead = next((a for a in advice if a.season and not a.private), None)
+        if season is not None and lead is not None:
+            # First in the default order: season advice overrides gap advice.
+            finding = rules.Finding("season", f"{season.describe()}.", lead.text)
+            analysis = replace(analysis, findings=(finding, *analysis.findings))
+        summary = await self._roadmap_summary(guild_id, analysis, advice, season)
+        png = await asyncio.to_thread(
+            roadmap_report.chart, analysis, await self._chart_watermark(guild_id)
+        )
+        options = {"today": today, "partial": (row["week"], row["tag"]) in partial}
+        return Roadmap(
+            analysis,
+            roadmap_report.card(analysis, advice, summary, season, **options),
+            roadmap_report.card(analysis, advice, summary, season, shared=True, **options),
+            png.getvalue() if png else None,
+        )
+
+    async def _roadmap_summary(
+        self,
+        guild_id: str,
+        analysis: rules.Analysis,
+        advice: list[playbook.Advice],
+        season: playbook.Season | None,
+    ) -> writer.Summary:
+        """The model's summary if it's on, answers in time and passes the checks."""
+        standard = writer.standard_summary(analysis, advice)
+        s = self.bot.settings
+        if not s.roadmap_llm_enabled or not s.roadmap_llm_model:
+            return standard
+        described = season.describe() if season else None
+        key = writer.build_prompt(analysis.player_findings(), advice, described)
+        if key in self._summaries:
+            return self._summaries[key]
+        ingest = self.bot.get_cog("Ingest")
+        tiers = getattr(self.bot, "tiers", None)
+        summary = None
+        try:
+            async with asyncio.timeout(ROADMAP_SUMMARY_SECONDS):
+                # Takes its turn with screenshot uploads: they share one model server.
+                priority = await tiers.queue_priority(guild_id) if tiers else 0
+                queue = ingest.ocr_queue if ingest else FairQueue()
+                async with queue.slot(guild_id, priority=priority):
+                    summary = await writer.write_summary(
+                        analysis, advice, described,
+                        base_url=s.ocr_vision_base_url,
+                        model=s.roadmap_llm_model,
+                        api_key=s.ocr_vision_api_key,
+                        timeout=ROADMAP_SUMMARY_SECONDS,
+                    )
+        except TimeoutError:
+            log.warning("Roadmap summary took over %.0fs; used the standard one", ROADMAP_SUMMARY_SECONDS)
+        if summary is None:
+            return standard
+        self._summaries[key] = summary
+        while len(self._summaries) > MAX_CACHED_SUMMARIES:
+            self._summaries.popitem(last=False)
+        return summary
+
+    @report_roadmap.autocomplete("player")
+    async def _roadmap_player_choices(
+        self, interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        tiers = getattr(self.bot, "tiers", None)
+        guild_id = str(interaction.guild_id)
+        if self._detailed_refusal(interaction) is not None:
+            return []
+        if tiers is not None and not (await tiers.check_feature(guild_id, "roadmaps"))[0]:
+            return []
+        alliances = await self.bot.db.detailed_alliances(guild_id)
+        return [
+            app_commands.Choice(name=label[:100], value=label[:100])
+            for label in await player_labels(self.bot.db, guild_id, alliances, current)
+        ]
 
 
 async def setup(bot: commands.Bot) -> None:

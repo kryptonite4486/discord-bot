@@ -25,6 +25,7 @@ ALLIANCE_ONLY = {
     "ingest zip", "ingest batch", "admin duplicates", "admin rename-player",
     "admin name-review",
 }
+COMMAND_ONLY = {"report roadmap"}
 
 
 def _commands():
@@ -57,7 +58,7 @@ def _locked_lines(text: str) -> dict[str, str]:
 class MappingTests(unittest.TestCase):
     def test_gates_read_from_requires_feature_checks(self) -> None:
         gates = command_features(_commands())
-        self.assertEqual(set(gates), ALLIANCE_ONLY)
+        self.assertEqual(set(gates), ALLIANCE_ONLY | COMMAND_ONLY)
         self.assertEqual(gates["ingest zip"], "zip_batch")
         self.assertEqual(gates["admin duplicates"], "name_tools")
         self.assertEqual(gates["admin name-review"], "auto_names")
@@ -79,31 +80,38 @@ class HelpTextTests(unittest.IsolatedAsyncioTestCase):
     async def _help(self, policy, *, enforced: bool) -> str:
         return await help_with_locks(_interaction(policy, enforced=enforced), HELP_TEXT, _commands())
 
-    async def test_free_enforced_marks_alliance_commands(self) -> None:
+    async def test_free_enforced_marks_every_gated_command(self) -> None:
         text = await self._help(FREE, enforced=True)
-        self.assertEqual(_locked_lines(text), {name: "Alliance" for name in ALLIANCE_ONLY})
+        self.assertEqual(
+            _locked_lines(text),
+            {**dict.fromkeys(ALLIANCE_ONLY, "Alliance"), **dict.fromkeys(COMMAND_ONLY, "Command")},
+        )
         footer = text.rstrip().splitlines()[-1]
         self.assertIn("**Free** plan", footer)
         self.assertIn("`/premium`", footer)
-        self.assertNotIn("Command", "".join(_locked_lines(text).values()))
 
-    async def test_alliance_and_command_enforced_unchanged(self) -> None:
-        # No command-level gate needs Command yet (multi-channel reports are
-        # refused at scope resolution), so neither paid plan sees marks.
-        for policy in (MID, FULL):
-            self.assertEqual(await self._help(policy, enforced=True), HELP_TEXT, policy.name)
+    async def test_alliance_sees_only_command_marks_and_command_none(self) -> None:
+        # Multi-channel reports are refused at scope resolution, not marked.
+        text = await self._help(MID, enforced=True)
+        self.assertEqual(_locked_lines(text), dict.fromkeys(COMMAND_ONLY, "Command"))
+        self.assertEqual(await self._help(FULL, enforced=True), HELP_TEXT)
 
     async def test_alliance_sees_command_only_gates(self) -> None:
         locked = locked_commands(_commands(), MID)
-        self.assertEqual(locked, {})
+        self.assertEqual(set(locked), COMMAND_ONLY)
         fake = SimpleNamespace(qualified_name="report week", checks=[_check("multi_channel_reports")])
         locked = locked_commands([*_commands(), fake], MID)
-        self.assertEqual({k: t.name for k, t in locked.items()}, {"report week": "Command"})
+        self.assertEqual(
+            {k: t.name for k, t in locked.items()},
+            {"report week": "Command", "report roadmap": "Command"},
+        )
         self.assertEqual(locked_commands([fake], FULL), {})
 
-    async def test_not_enforced_shows_no_marks(self) -> None:
-        for policy in (FREE, MID, FULL):
-            self.assertEqual(await self._help(policy, enforced=False), HELP_TEXT, policy.name)
+    async def test_not_enforced_marks_only_the_always_enforced(self) -> None:
+        for policy in (FREE, MID):
+            text = await self._help(policy, enforced=False)
+            self.assertEqual(_locked_lines(text), dict.fromkeys(COMMAND_ONLY, "Command"), policy.name)
+        self.assertEqual(await self._help(FULL, enforced=False), HELP_TEXT)
 
     async def test_no_tier_service_or_dm(self) -> None:
         inter = SimpleNamespace(client=SimpleNamespace(), guild_id=1)

@@ -64,6 +64,7 @@
     </div>
 
     <p><strong>Screenshots aren't kept.</strong> Images and zip files you upload are downloaded, read by a vision model running on our own hardware (not a third-party AI service), and discarded once the stats are extracted. They aren't used to train any model.</p>
+    <p><strong>Player roadmaps.</strong> The short summary on a <code>/report roadmap</code> card can be written by a language model, also running on our own hardware. It's given the calculated figures and advice, not the player's name. The faction and spending options you choose for a roadmap aren't stored.</p>
 
     <p><strong>The bot can't read your messages.</strong> It doesn't have Discord's Message Content permission, so Discord only shows it the text and attachments of messages that @mention it. It works through slash commands, and it doesn't store message text, member lists or Discord account details, apart from the trivia scores of people who choose to play trivia, the server owner's user ID in the free trial record, and the user IDs described under “Free-plan screenshot use”. To keep screenshot reading quick for everyone, the bot also counts how many screenshots each person sends in each server over the last few minutes; those counts are kept only in memory and are gone within minutes, or when the bot restarts. While someone runs <code>/ingest batch</code>, the bot uses only that person's messages that @mention it in that channel, to collect their screenshots, until they send <code>done</code>.</p>
 

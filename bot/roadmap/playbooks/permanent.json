@@ -1,0 +1,33 @@
+{
+  "season": "permanent",
+  "name": "Any season",
+  "facts": [
+    {"id": "star-costs", "status": "confirmed", "checked": "2026-12-29",
+     "text": "4 stars takes 475 fragments in total; the fifth star alone takes 500.",
+     "sources": ["https://lastzguides.com/heroes.html"]},
+    {"id": "purple-heroes", "status": "confirmed", "checked": "2026-12-29",
+     "text": "Swapping a built purple hero for a new orange one isn't automatically an upgrade.",
+     "sources": ["https://lastzguides.com/heroes.html"]}
+  ],
+  "advice": [
+    {"id": "one-squad", "section": "now", "priority": 10, "when": ["arena_low"],
+     "text": "Pick one main squad and give it the hero EXP, best gear and skill books."},
+    {"id": "close-hero-gap", "section": "now", "priority": 20, "when": ["hero_gap"],
+     "text": "Close the hero gap: take your main squad's heroes to 4 stars before anyone's fifth. 4 stars takes 475 fragments in total; the fifth star alone takes 500.",
+     "facts": ["star-costs"]},
+    {"id": "close-structure-gap", "section": "now", "priority": 30, "when": ["structure_gap"],
+     "text": "Keep every builder busy: buildings are behind similar accounts."},
+    {"id": "close-tech-gap", "section": "now", "priority": 40, "when": ["tech_gap"],
+     "text": "Keep research running without breaks: tech is behind similar accounts."},
+    {"id": "close-vehicle-gap", "section": "now", "priority": 50, "when": ["mod_vehicle_gap"],
+     "text": "Give the Mod Vehicle a steady share of resources: it's behind similar accounts."},
+    {"id": "stay-balanced", "section": "now", "priority": 60, "when": ["balanced"],
+     "text": "No part is clearly behind, so keep growing all four parts evenly."},
+    {"id": "raise-hq", "section": "next", "priority": 10, "when": ["hq_behind"],
+     "text": "Raise your HQ: most of the alliance is at a higher level."},
+    {"id": "steady-growth", "section": "next", "priority": 20, "when": [],
+     "text": "Move steady effort into Tech, then Mod Vehicle."},
+    {"id": "matching-day", "section": "next", "priority": 30, "when": [],
+     "text": "Use saved speedups and hero items on the matching Versus day."}
+  ]
+}

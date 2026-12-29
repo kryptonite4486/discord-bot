@@ -31,6 +31,7 @@ Setup (Manage Server)
                          (trivia only there; /add and /ingest refused there)
                          report_channel: where the bot posts notices
                          default_week: current or last week when none given
+                         season + season_start: season advice in roadmaps
 
 Add / Ingest
   /add versus       Add Versus Points for a player
@@ -52,9 +53,11 @@ Reports
   /report trend     Multi-week metric trends
   /report growth    Top/bottom 15 growth + full .csv file
   /report leaderboard  Ranked list (optional limit) + chart
+  /report roadmap   One player's growth plan: gaps, what to do now, targets
+                    (private until you share it; needs detailed player stats)
 
 Report scope (same server only — never cross-server)
-  Every /report requires **scope**:
+  Every /report except roadmap requires **scope**:
     • Select Channels — picker of channels that have ingested data
     • All Channels — every channel with data in this server
   Optional channel / channel2 / channel3 skip the picker (shortcut).

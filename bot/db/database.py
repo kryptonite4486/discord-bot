@@ -277,13 +277,17 @@ CREATE TABLE IF NOT EXISTS NameBackfill (
 -- on its own (gift notices); NULL = nowhere. DefaultWeek: 'current' or
 -- 'last', the week /add, /ingest and /report week use when none is given;
 -- NULL = the bot's default (DEFAULT_WEEK_START, else the current week).
--- Older databases get the last two columns from _migrate_guild_settings_columns.
+-- Season (a playbook in bot/roadmap/playbooks) and SeasonStart (YYYY-MM-DD)
+-- are for /report roadmap; NULL = no season advice.
+-- Older databases get the columns after UpdatedAt from _migrate_guild_settings_columns.
 CREATE TABLE IF NOT EXISTS GuildSettings (
     GuildId         TEXT PRIMARY KEY,
     TriviaChannelId TEXT,
     UpdatedAt       TEXT NOT NULL DEFAULT (datetime('now')),
     ReportChannelId TEXT,
-    DefaultWeek     TEXT
+    DefaultWeek     TEXT,
+    Season          TEXT,
+    SeasonStart     TEXT
 );
 
 -- Detailed player stats (/detailed, operator only): one row per week for each
@@ -347,7 +351,7 @@ SUGGESTION_STATUSES = ("open", "accepted", "rejected", "stale")
 SUGGESTION_CONFIDENCE = ("normal", "high")
 
 # GuildSettings columns added after the table first shipped (TEXT, NULL = unset).
-GUILD_SETTINGS_ADDED_COLUMNS = ("ReportChannelId", "DefaultWeek")
+GUILD_SETTINGS_ADDED_COLUMNS = ("ReportChannelId", "DefaultWeek", "Season", "SeasonStart")
 DEFAULT_WEEK_CHOICES = ("current", "last")
 
 
@@ -2921,10 +2925,10 @@ class Database:
 
     async def guild_settings(self, guild_id: str) -> dict[str, Any]:
         """This server's /setup options, None where unset:
-        {"trivia_channel_id", "report_channel_id", "default_week"}."""
+        {"trivia_channel_id", "report_channel_id", "default_week", "season", "season_start"}."""
         async with self.conn.execute(
             """
-            SELECT TriviaChannelId, ReportChannelId, DefaultWeek
+            SELECT TriviaChannelId, ReportChannelId, DefaultWeek, Season, SeasonStart
             FROM GuildSettings WHERE GuildId = ?
             """,
             (guild_id,),
@@ -2934,6 +2938,8 @@ class Database:
             "trivia_channel_id": (row["TriviaChannelId"] or None) if row else None,
             "report_channel_id": (row["ReportChannelId"] or None) if row else None,
             "default_week": (row["DefaultWeek"] or None) if row else None,
+            "season": (row["Season"] or None) if row else None,
+            "season_start": (row["SeasonStart"] or None) if row else None,
         }
 
     async def report_channel_id(self, guild_id: str) -> str | None:
@@ -2975,6 +2981,14 @@ class Database:
         if default_week is not None and default_week not in DEFAULT_WEEK_CHOICES:
             raise ValueError(f"default_week must be one of {DEFAULT_WEEK_CHOICES} or None")
         await self._set_guild_setting(guild_id, "DefaultWeek", default_week)
+
+    async def set_season(self, guild_id: str, season: str | None) -> None:
+        """A playbook key (bot.roadmap.playbook.seasons), or None."""
+        await self._set_guild_setting(guild_id, "Season", season)
+
+    async def set_season_start(self, guild_id: str, day: str | None) -> None:
+        """YYYY-MM-DD, or None."""
+        await self._set_guild_setting(guild_id, "SeasonStart", day)
 
     # --- Trivia --------------------------------------------------------------
 
