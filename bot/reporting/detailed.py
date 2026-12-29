@@ -2,12 +2,14 @@
 
 Works on the rows of Database.detailed_players and detailed_alliances. An
 alliance's average is per captured member. The "state" is every captured
-alliance together, not the whole game state: only the alliances the vm-bot
-collected are in it.
+alliance together, not the whole game state: only the alliances someone
+uploaded are in it.
 
-A capture that stopped early holds mostly the top ranks, so its averages are
-too high. Alliances with under COMPLETE_SHARE of their members read are marked
-``*`` and left out of the state average and the "best alliance" picks.
+A few members say little about an alliance, and often they're its top ranks.
+Alliances with under COMPLETE_SHARE of their members read are marked ``*`` and
+left out of the state average and the "best alliance" picks. One whose member
+count isn't known is taken to be full (FULL_ALLIANCE), so a single uploaded
+profile never counts as a whole alliance.
 """
 
 from __future__ import annotations
@@ -35,9 +37,10 @@ METRICS = {
 PARTS = ("structure", "tech", "troop", "hero", "mod_vehicle")
 STATE = "State"
 COMPLETE_SHARE = 0.8
+FULL_ALLIANCE = 100  # members; the most the game allows
 PARTIAL_NOTE = (
-    "* Partly captured (under 80% of its members), so its average is probably too "
-    "high. Left out of the State average and the best-alliance picks."
+    "* Partly captured (under 80% of its members), so its average may be off, "
+    "often too high. Left out of the State average and the best-alliance picks."
 )
 
 # Validated categorical order (light surface); lines are also named directly.
@@ -100,7 +103,7 @@ def partial_captures(rows: Iterable[Row], alliances: Iterable[Row]) -> set[tuple
     members = {(a["week"], a["tag"]): a["members"] for a in alliances}
     return {
         key for key, n in read.items()
-        if members.get(key) and n < members[key] * COMPLETE_SHARE
+        if n < (members.get(key) or FULL_ALLIANCE) * COMPLETE_SHARE
     }
 
 
@@ -361,7 +364,7 @@ def alliances_chart(week: str, rows: list[Row], alliances: list[Row]) -> io.Byte
     if complete:
         notes.append("Dashed line: State average")
     if partial:
-        notes.append("* partly captured,\n  average probably too high")
+        notes.append("* partly captured,\n  average may be off")
     flat[-1].text(0, 0.9, "\n".join(notes), va="top", color=INK_2, fontsize=10)
     fig.suptitle(f"Alliances, week {week}", x=0.01, ha="left", color=INK, fontsize=14)
     fig.tight_layout()

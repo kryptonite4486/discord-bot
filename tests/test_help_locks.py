@@ -140,7 +140,7 @@ class HelpTextTests(unittest.IsolatedAsyncioTestCase):
         inter.response = SimpleNamespace(defer=AsyncMock())
         inter.followup = SimpleNamespace(send=send)
         bot = SimpleNamespace(
-            tree=SimpleNamespace(walk_commands=_commands),
+            get_cog=lambda name: None, tree=SimpleNamespace(walk_commands=_commands),
             settings=SimpleNamespace(support_url="https://discord.gg/support"),
         )
         await HelpCmd.help_slash.callback(HelpCmd(bot), inter)  # type: ignore[arg-type]

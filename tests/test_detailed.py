@@ -26,13 +26,14 @@ from discord.ext import commands  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from bot.cogs import detailed as cog  # noqa: E402
+from bot.cogs.help_cmd import HelpCmd  # noqa: E402
 from bot.cogs.ingest import Ingest  # noqa: E402
 from bot.db import Database  # noqa: E402
 from bot.ocr import detailed as ocr  # noqa: E402
 from bot.ocr.pipeline import VisionOCR  # noqa: E402
 from bot.ocr.vision import VisionOCRError  # noqa: E402
 from bot.reporting import detailed as reports  # noqa: E402
-from bot.utils.archive import extract_images_from_zip  # noqa: E402
+from bot.utils.archive import ImageSource, extract_images_from_zip  # noqa: E402
 
 GUILD, OWNER, LISTED = 7, 100, 8
 WEEK1, WEEK2 = "2026-12-20", "2026-12-27"
@@ -274,7 +275,7 @@ class ImportTests(ImportCase):
         text = await self._import(
             {"001_alliance.jpg": ALLIANCE, "002_r5.jpg": GOOD, "003_r4.jpg": GOOD}
         )
-        self.assertIn("in the zip twice", text)
+        self.assertIn("in the upload twice", text)
         self.assertNotIn("very different", text)
 
     async def test_no_tag_reads_nothing(self) -> None:
@@ -288,6 +289,31 @@ class ImportTests(ImportCase):
     async def test_tag_option_wins(self) -> None:
         await self._import({"002_r5.jpg": GOOD}, tag="<X7X>")
         self.assertEqual((await self.db.detailed_players("g"))[0]["tag"], "X7X")
+
+    async def test_file_names_do_not_matter(self) -> None:
+        text = await self._import({"IMG_0042.png": GOOD}, tag="BNG")
+        self.assertIn("**\\[BNG\\]**", text)
+        self.assertIn("I assume 100", text)
+        self.assertEqual(len(await self.db.detailed_players("g")), 1)
+
+    async def test_alliance_picture_names(self) -> None:
+        for name, found in (("alliance.png", True), ("001_alliance.jpg", True),
+                            ("My Alliance.PNG", True), ("noalliance.png", False),
+                            ("alliance_boss.png", False)):
+            image = ImageSource(key=name, filename=f"d.zip/{name}", data=b"")
+            with self.subTest(name=name):
+                self.assertEqual(cog.split_images([image])[0] is image, found)
+
+    async def test_one_profile_adds_to_a_captured_week(self) -> None:
+        full = {**ALLIANCE, "members": "2/100"}
+        other = {**GOOD, "player": "SomeoneElse"}
+        await self._import({"alliance.jpg": full, "a.jpg": GOOD, "b.jpg": other})
+        text = await self._import({"me.jpg": {**GOOD, "kills": "3,900,000"}}, tag="bng")
+        self.assertNotIn("partly", text)  # both members are still there
+        rows = {r["player"]: r["kills"] for r in await self.db.detailed_players("g")}
+        self.assertEqual(rows, {"EnemyHelicopter": 3_900_000, "SomeoneElse": 3_826_530})
+        (alliance,) = await self.db.detailed_alliances("g")
+        self.assertEqual((alliance["name"], alliance["members"]), ("BANG", 2))
 
     async def test_next_week_matches_misread_name_and_tag(self) -> None:
         await self._import({"001_alliance.jpg": ALLIANCE, "002_r5.jpg": GOOD})
@@ -321,7 +347,7 @@ def _rows(week: str, tag: str, *players: ocr.PlayerDetails) -> list[dict]:
     return [{"week": week, "tag": tag, **vars(p)} for p in players]
 
 
-def _alliance(week: str, tag: str, members: int) -> dict:
+def _alliance(week: str, tag: str, members: int | None) -> dict:
     return {"week": week, "tag": tag, "name": tag, "leader": "L", "power": 1, "members": members}
 
 
@@ -347,6 +373,13 @@ class ReportTests(unittest.TestCase):
         self.assertIn("alliance **BBB** (avg 500.0M), player **Cy**", headline)
         state = next(line for line in text.splitlines() if line.startswith("State "))
         self.assertIn("333.3M", state)  # (200 + 300 + 500) / 3, without Cy
+
+    def test_unknown_member_count_is_not_a_whole_alliance(self) -> None:
+        one = [_alliance(WEEK2, "CCC", None)]
+        rows = _rows(WEEK2, "CCC", _details("Cy"))
+        self.assertEqual(reports.partial_captures(rows, one), {(WEEK2, "CCC")})
+        many = _rows(WEEK2, "CCC", *(_details(f"P{i}") for i in range(80)))
+        self.assertEqual(reports.partial_captures(many, one), set())
 
     def test_no_best_alliance_with_only_one_complete(self) -> None:
         rows = [r for r in self.week2 if r["tag"] != "AAA"]
@@ -451,7 +484,7 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(payload["default_member_permissions"])  # open, like /ingest
         self.assertEqual(
             {o["name"] for o in payload["options"]},
-            {"import", "alliances", "top", "trend", "growth", "player", "rename"},
+            {"help", "import", "alliances", "top", "trend", "growth", "player", "rename"},
         )
         for command in payload["options"]:
             for item in [command, *command["options"]]:
@@ -600,17 +633,54 @@ class RenameTests(ImportCase):
 
 
 class CommandTests(DbCase):
-    async def test_too_big_or_not_a_zip_says_what_to_do(self) -> None:
+    async def test_unusable_file_says_what_to_do(self) -> None:
         c = cog.Detailed(SimpleNamespace(db=self.db))
         for name, size, expected in (
             ("d.zip", 60 * 2**20, "is 60 MB; the limit is 50 MB"),
-            ("d.png", 10, "isn't a .zip file"),
+            ("d.png", 21 * 2**20, "is 21 MB; the limit is 20 MB"),
+            ("d.txt", 10, "isn't a .zip file or a picture"),
         ):
             reply = AsyncMock()
             inter = SimpleNamespace(response=SimpleNamespace(send_message=reply))
             archive = SimpleNamespace(filename=name, content_type=None, size=size)
             await c.detailed_import.callback(c, inter, archive)
             self.assertIn(expected, reply.await_args.args[0])
+
+    async def test_help_covers_every_command(self) -> None:
+        c = cog.Detailed(SimpleNamespace(db=self.db))
+        reply = AsyncMock()
+        await c.detailed_help.callback(
+            c, SimpleNamespace(response=SimpleNamespace(send_message=reply))
+        )
+        text = reply.await_args.args[0]
+        self.assertLessEqual(len(text), 2000)  # one Discord message
+        self.assertTrue(reply.await_args.kwargs["ephemeral"])
+        for command in c.detailed.commands:
+            if command.name != "help":
+                self.assertIn(f"`/detailed {command.name}`", text)
+
+    async def test_main_help_points_here_only_where_available(self) -> None:
+        settings = SimpleNamespace(
+            detailed_guild_ids=frozenset({LISTED}), control_guild_id=GUILD,
+            support_url="https://example.com",
+        )
+        bot = SimpleNamespace(settings=settings, tree=SimpleNamespace(walk_commands=list))
+        detailed = cog.Detailed(bot)
+        for loaded, guild, expected in (
+            (detailed, LISTED, True), (detailed, 999, False), (None, LISTED, False)
+        ):
+            bot.get_cog = lambda name, found=loaded: found
+            send = AsyncMock()
+            inter = SimpleNamespace(
+                guild_id=guild, user=SimpleNamespace(id=5),
+                response=SimpleNamespace(defer=AsyncMock()),
+                followup=SimpleNamespace(send=send),
+            )
+            with patch("bot.cogs.help_cmd.help_with_locks", AsyncMock(return_value="Help")):
+                await HelpCmd(bot).help_slash.callback(HelpCmd(bot), inter)
+            text = "".join(call.args[0] for call in send.await_args_list)
+            with self.subTest(guild=guild, loaded=bool(loaded)):
+                self.assertEqual("/detailed help" in text, expected)
 
     async def test_import_then_reports(self) -> None:
         """The slash commands themselves, with a stand-in interaction."""
@@ -649,6 +719,19 @@ class CommandTests(DbCase):
         with patch.object(ocr, "request_rows", request):
             await c.detailed_import.callback(c, inter, archive)
         self.assertIn("saved **1** of 97", sent[-1][0][0])
+        # One player's screenshot, straight from the phone.
+        picture = SimpleNamespace(
+            filename="IMG_1.jpg", content_type="image/jpeg", size=9, id=2,
+            read=AsyncMock(return_value=_jpg()),
+        )
+        with patch.object(ocr, "request_rows", request):
+            await c.detailed_import.callback(c, inter, picture)
+            self.assertIn("`alliance` option", sent[-1][0][0])
+            await c.detailed_import.callback(c, inter, picture, None, "BNG")
+        self.assertIn("saved **1**", sent[-1][0][0])
+        picture.read = AsyncMock(return_value=b"not a picture")
+        await c.detailed_import.callback(c, inter, picture, None, "BNG")
+        self.assertIn("isn't a readable picture", sent[-1][0][0])
         # A quota with too little left refuses the zip whole.
         bot.tiers = SimpleNamespace(
             reserve_ocr=AsyncMock(return_value=(1, 249, 250)), release_ocr=MagicMock()

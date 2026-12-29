@@ -1,8 +1,8 @@
 """Detailed player stats of whole alliances (/detailed), in listed servers only.
 
-Imports the zips of the vm-bot's ``detailed`` mode, one per alliance and one
-picture per member, and reports on them: total power, its five parts and
-kills, for the server's own alliance and rivals alike.
+Imports screenshots of players' Details panels, one alliance at a time: a zip
+of them, however it was made, or a single picture. Reports on them: total
+power, its five parts and kills, for the server's own alliance and rivals alike.
 
 The group is registered only in the servers of DETAILED_GUILD_IDS and in
 CONTROL_GUILD_ID (there for BOT_OWNER_IDS only), whatever their plan; see
@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import re
 import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -31,7 +32,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.cogs.ingest import MAX_ZIP_UPLOAD_BYTES, _is_zip_attachment
+from bot.cogs.ingest import MAX_ZIP_UPLOAD_BYTES, _is_image_attachment, _is_zip_attachment
 from bot.cogs.ops import NOT_OPERATOR_MESSAGE, is_operator
 from bot.ocr.detailed import (
     AllianceSummary,
@@ -44,7 +45,13 @@ from bot.ocr.detailed import (
 from bot.ocr.vision import VisionOCRError
 from bot.reporting import detailed as reports
 from bot.utils.abuse import ensure_ocr_allowed
-from bot.utils.archive import ArchiveError, ImageSource, extract_images_from_zip
+from bot.utils.archive import (
+    MAX_ZIP_MEMBER_BYTES,
+    ArchiveError,
+    ImageSource,
+    extract_images_from_zip,
+    is_readable_image,
+)
 from bot.utils.backup import create_backup
 from bot.utils.guild import guild_id_from_interaction
 from bot.utils.names import applied_renames, match_names, suggested_names
@@ -54,9 +61,12 @@ from bot.utils.plausibility import continuity
 
 log = logging.getLogger(__name__)
 
-# A full alliance is 100 members plus its summary, and members whose card
-# changed during the capture can be in the zip twice (112 images seen).
+# A full alliance is 100 members plus its summary, and a member can be in the
+# zip twice (112 images seen).
 MAX_DETAILED_IMAGES = 200
+# The optional picture of the alliance's own screen: "alliance.png", or with
+# something before it, like "001_alliance.jpg".
+_SUMMARY_NAME_RE = re.compile(r"(?:.*[\W_])?alliance", re.IGNORECASE | re.DOTALL)
 # The same name twice in one zip is one player captured twice if the power is
 # this close; further apart it's probably two players, one of them misread.
 SAME_PLAYER_TOLERANCE = 0.05
@@ -65,6 +75,35 @@ NAME_HISTORY_WEEKS = 8
 MAX_LISTED = 15
 
 NOT_ENABLED_MESSAGE = "Detailed player stats aren't enabled in this server."
+
+HELP_TEXT = """\
+**Detailed player stats**
+Total power, its five parts (Structure, Tech, Troop, Hero, Mod Vehicle) and kills, read from \
+screenshots of a player's **Details** panel. Replies are normally visible only to you.
+
+**Add data: `/detailed import`**
+• **One player:** upload the screenshot as `file` and set `alliance` to the player's alliance tag.
+• **A whole alliance:** upload a `.zip` with one screenshot per player, all from the same \
+alliance, and set `alliance`. Rival alliances work too.
+• **Optional in a zip:** a screenshot of the alliance's own screen, named `alliance` (like \
+`alliance.png`). It gives the tag and member count, so you can leave `alliance` out.
+• Show the whole Details panel in each screenshot. Other file names don't matter.
+• Uploads for the same alliance and week add up; a player sent again is updated.
+• Up to 200 pictures per zip. A full alliance can be over the per-person upload limit; \
+members with Manage Server have a higher one.
+
+**Reports**
+• `/detailed player`: one player's power by week, growth and rank
+• `/detailed top`: top players in one category
+• `/detailed growth`: who gained the most (needs two weeks of data)
+• `/detailed trend`: one category over time, by alliance or for one alliance's members
+• `/detailed alliances`: alliances side by side, with the best in each category
+
+"State" means every alliance uploaded here, not the whole game state. Alliances marked `*` have \
+under 80% of their members uploaded and are left out of the state average.
+
+**Fix a name:** `/detailed rename` corrects a misread name in every week (Administrator).
+"""
 
 METRIC_CHOICES = [
     app_commands.Choice(name=label, value=key) for key, (label, _) in reports.METRICS.items()
@@ -94,11 +133,11 @@ class ReadBatch:
 
 
 def split_images(images: Sequence[ImageSource]) -> tuple[ImageSource | None, list[ImageSource]]:
-    """(the alliance summary, the member pictures) of one zip."""
+    """(the alliance's own screen if there is one, the member pictures)."""
     summary = None
     members = []
     for image in images:
-        if PurePosixPath(image.filename).stem.lower().endswith("_alliance"):
+        if _SUMMARY_NAME_RE.fullmatch(PurePosixPath(image.filename).stem):
             summary = summary or image
         else:
             members.append(image)
@@ -126,7 +165,7 @@ def match_players(
         if target is None:
             named[name] = details
         elif target in read or target in named:
-            # Both are in this zip, so this may really be someone else.
+            # Both are in this upload, so this may really be someone else.
             clashes[name] = target
             named[name] = details
         else:
@@ -164,16 +203,45 @@ def match_players(
     return players, {**corrected, **renames}, {**suggested_names(matches), **clashes}, odd_kills
 
 
-def too_big_message(archive: discord.Attachment) -> str:
-    """Only seen on boosted servers: elsewhere Discord refuses the file first."""
+def upload_problem(file: discord.Attachment) -> str | None:
+    """Why this file can't be imported, and what to do; None if it can."""
+    if _is_zip_attachment(file):
+        limit = MAX_ZIP_UPLOAD_BYTES
+        # Mostly seen on boosted servers: elsewhere Discord refuses it first.
+        advice = (
+            "\n• Saving the screenshots as JPEG instead of PNG makes the zip much smaller."
+            "\n• Or split them over several zips and import each one with the same "
+            "`alliance` and `week`; they add up."
+        )
+    elif _is_image_attachment(file):
+        limit, advice = MAX_ZIP_MEMBER_BYTES, ""
+    else:
+        return (
+            f"`{file.filename}` isn't a .zip file or a picture. Upload a zip of "
+            "screenshots of players' Details panels, or one such screenshot."
+        )
+    if file.size <= limit:
+        return None
     return (
-        f"`{archive.filename}` is {archive.size / 2**20:.0f} MB; the limit is "
-        f"{MAX_ZIP_UPLOAD_BYTES // 2**20} MB, and nothing was imported.\n"
-        "• The current vm-bot keeps its zips under 10 MB. If this one holds .png files, "
-        "it's from an older version: update `bot.py` and capture the alliance again.\n"
-        "• Or put the images in smaller zips and import each one, with the `alliance` "
-        "option set to the tag for those without the `001_alliance` picture."
+        f"`{file.filename}` is {file.size / 2**20:.0f} MB; the limit is "
+        f"{limit // 2**20} MB, and nothing was imported.{advice}"
     )
+
+
+async def load_images(file: discord.Attachment) -> tuple[list[ImageSource], list[str]]:
+    """(pictures, notes) of the uploaded zip or single picture."""
+    data = await file.read()
+    if _is_zip_attachment(file):
+        return await asyncio.to_thread(
+            extract_images_from_zip,
+            data,
+            archive_name=file.filename,
+            key_prefix=f"zip:{file.id}",
+            max_images=MAX_DETAILED_IMAGES,
+        )
+    if not await asyncio.to_thread(is_readable_image, data):
+        raise ArchiveError("it isn't a readable picture (PNG, JPEG or WebP work)")
+    return [ImageSource(key=f"att:{file.id}", filename=file.filename, data=data)], []
 
 
 def _listed(title: str, items: Sequence[str]) -> list[str]:
@@ -254,30 +322,27 @@ class Detailed(commands.Cog):
         else:
             await interaction.response.send_message(text, ephemeral=True)
 
+    @detailed.command(name="help", description="How to upload one player or a whole alliance, and what each report shows")
+    async def detailed_help(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_message(HELP_TEXT, ephemeral=True)
+
     # ---- import
 
-    @detailed.command(name="import", description="Import one alliance's zip from the vm-bot's detailed mode")
+    @detailed.command(name="import", description="Import players' Details screenshots: a zip for one alliance, or one picture")
     @app_commands.describe(
-        archive="The alliance's .zip",
+        file="A .zip of Details screenshots from one alliance, or a single screenshot",
         week="Week start YYYY-MM-DD / current / last",
-        alliance="Alliance tag; only needed if the zip has no 001_alliance picture or it was misread",
+        alliance="Alliance tag; needed unless the zip has a screenshot of the alliance named alliance",
     )
     async def detailed_import(
         self,
         interaction: discord.Interaction,
-        archive: discord.Attachment,
+        file: discord.Attachment,
         week: str | None = None,
         alliance: str | None = None,
     ) -> None:
-        if not _is_zip_attachment(archive):
-            await interaction.response.send_message(
-                f"`{archive.filename}` isn't a .zip file. Pick the zip the vm-bot made "
-                "for one alliance.",
-                ephemeral=True,
-            )
-            return
-        if archive.size > MAX_ZIP_UPLOAD_BYTES:
-            await interaction.response.send_message(too_big_message(archive), ephemeral=True)
+        if problem := upload_problem(file):
+            await interaction.response.send_message(problem, ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         # Shares /ingest's queue (a few uploads at a time, bot-wide) and
@@ -291,15 +356,9 @@ class Detailed(commands.Cog):
         guild_id = guild_id_from_interaction(interaction)
         week_start = await ingest._default_week(week, guild_id, context="detailed_import")
         try:
-            images, notes = await asyncio.to_thread(
-                extract_images_from_zip,
-                await archive.read(),
-                archive_name=archive.filename,
-                key_prefix=f"zip:{archive.id}",
-                max_images=MAX_DETAILED_IMAGES,
-            )
+            images, notes = await load_images(file)
         except (ArchiveError, discord.HTTPException) as exc:
-            await interaction.followup.send(f"Couldn't open the zip: {exc}", ephemeral=True)
+            await interaction.followup.send(f"Couldn't open `{file.filename}`: {exc}", ephemeral=True)
             return
 
         if images and not await ensure_ocr_allowed(interaction, len(images)):
@@ -312,14 +371,14 @@ class Detailed(commands.Cog):
             if reserved < len(images):
                 tiers.release_ocr(guild_id, reserved)
                 await interaction.followup.send(
-                    f"This zip has {len(images)} images, but only {max(0, limit - used)} of "
+                    f"This upload has {len(images)} image(s), but only {max(0, limit - used)} of "
                     f"this server's {limit} weekly screenshots are left (resets Sunday 02:00 UTC). "
                     "Nothing was imported.",
                     ephemeral=True,
                 )
                 return
 
-        label = f"Detailed stats `{archive.filename}` → `{week_start}`"
+        label = f"Detailed stats `{file.filename}` → `{week_start}`"
         status = await interaction.followup.send(f"{label}\nStarting…", ephemeral=True, wait=True)
         progress = ingest._progress_editor(status, label)
         try:
@@ -346,11 +405,12 @@ class Detailed(commands.Cog):
         summary_image, members = split_images(images)
         tag = clean_tag(tag)
         if not members:
-            return "\n".join(["No member pictures found in the zip.", *notes])
+            return "\n".join(["No player pictures found in the upload.", *notes])
         if summary_image is None and not tag:
             return (
-                "The zip has no `001_alliance` picture, so I can't tell whose members "
-                "these are. Run it again with the `alliance` option set to the tag."
+                "I can't tell which alliance this is for. Run it again with the "
+                "`alliance` option set to its tag, or add a screenshot of the alliance's "
+                "own screen to the zip, named `alliance` (for example `alliance.png`)."
             )
 
         async def on_queued(ahead: int) -> None:
@@ -392,11 +452,11 @@ class Detailed(commands.Cog):
                         failed_reads += 1
                         if not tag:
                             return (
-                                f"Couldn't read the alliance's summary picture ({exc}), so "
+                                f"Couldn't read the alliance picture ({exc}), so "
                                 "nothing was imported. Run it again with the `alliance` "
                                 "option set to the tag."
                             )
-                        batch.warnings.append(f"Alliance summary not read: {exc}")
+                        batch.warnings.append(f"Alliance picture not read: {exc}")
                 await for_each(
                     enumerate(members, start=1),
                     self.bot.settings.ocr_images_per_upload,
@@ -411,7 +471,7 @@ class Detailed(commands.Cog):
                 failed=failed_reads,
             )
 
-        # In the zip's order, whichever finished first: the later picture of a
+        # In the upload's order, whichever finished first: the later picture of a
         # member counts.
         for _, (name, outcome) in sorted(outcomes.items()):
             if isinstance(outcome, Exception):
@@ -467,21 +527,38 @@ class Detailed(commands.Cog):
             "Detailed import guild=%s week=%s alliance=%s players=%d failed=%d",
             guild_id, week_start, summary.tag, len(players), len(batch.failed),
         )
+        # Everything stored for the week counts, not only this upload.
+        rows = [
+            r for r in await db.detailed_players(guild_id, since=week_start, until=week_start)
+            if r["tag"] == summary.tag
+        ]
+        captures = [
+            a for a in await db.detailed_alliances(guild_id)
+            if a["week"] == week_start and a["tag"] == summary.tag
+        ]
+        total = captures[0]["members"]
         md = reports.md
         of = f" of {summary.members}" if summary.members else ""
         lines = [
-            f"**[{md(summary.tag)}] {md(summary.name)}**, week `{week_start}`: saved "
+            f"**{md(f'[{summary.tag}] {summary.name}'.strip())}**, week `{week_start}`: saved "
             f"**{len(players)}**{of} members. For each, the five parts add up to the total.",
         ]
         if batch.repeats:
-            lines.append(f"{batch.repeats} member(s) were in the zip twice; the later picture counts.")
-        if summary.members and len(players) < summary.members * reports.COMPLETE_SHARE:
+            lines.append(f"{batch.repeats} player(s) were in the upload twice; the later picture counts.")
+        if reports.partial_captures(rows, captures):
+            known = f"{len(rows)} of {total} members" if total else f"{len(rows)} player(s)"
             lines.append(
-                "⚠️ Under 80% of the members, so reports mark this alliance as partly "
+                f"ℹ️ This week now has {known}, so reports mark this alliance as partly "
                 "captured and leave it out of the averages for the state."
             )
+            if not total:
+                lines.append(
+                    "I don't know how many members it has, so I assume "
+                    f"{reports.FULL_ALLIANCE}. If this is everyone, include a screenshot "
+                    "of the alliance's own screen in the zip, named `alliance`."
+                )
         lines += [f"⚠️ {n}" for n in [*notes, *map(md, batch.warnings)]]
-        lines += _listed("**Not saved** (import the zip again, or capture them again):", batch.failed)
+        lines += _listed("**Not saved** (try these again with a clearer screenshot):", batch.failed)
         lines += _listed(
             "**Names matched to stored players:**",
             [f"{md(a)} → {md(b)}" for a, b in renames.items()],
@@ -737,6 +814,7 @@ class Detailed(commands.Cog):
 
     # ---- autocomplete
 
+    @detailed_import.autocomplete("alliance")
     @detailed_top.autocomplete("alliance")
     @detailed_trend.autocomplete("alliance")
     @detailed_growth.autocomplete("alliance")
