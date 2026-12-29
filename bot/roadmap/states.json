@@ -1,16 +1,33 @@
 {
-  "note": "Starting assumptions, all approximate. Real dates go in the StateDate table (/setup and /ops state-date), which replace these state by state.",
+  "note": "Real dates from the operator, for these states. Other states are estimated from them. An /ops state-date entry for the same state and event wins over the one here. opened is the first day of Season 1.",
   "opened": [
-    {"state": 700, "day": "2026-03-14", "source": "Operator, 2026-12-29: 290 days old"},
-    {"state": 800, "day": "2026-08-16", "source": "Operator, 2026-12-29: opened 135 days ago"}
+    {"state": 648, "day": "2026-01-16", "source": "Operator's season sheet, 2026-12-29"},
+    {"state": 700, "day": "2026-03-14", "source": "Operator, 2026-12-29: use this instead of the season sheet's 2026-03-17"},
+    {"state": 800, "day": "2026-08-15", "source": "Operator's season sheet, 2026-12-29"}
+  ],
+  "season-1-end": [
+    {"state": 648, "day": "2026-05-13", "source": "Operator's season sheet, 2026-12-29"},
+    {"state": 700, "day": "2026-07-08", "source": "Operator's season sheet, 2026-12-29"},
+    {"state": 800, "day": "2026-12-09", "source": "Operator's season sheet, 2026-12-29"}
   ],
   "everfrost": [
-    {"state": 800, "day": "2026-12-30", "source": "Operator, 2026-12-29: starts tomorrow"}
+    {"state": 648, "day": "2026-06-17", "source": "Operator's season sheet, 2026-12-29"},
+    {"state": 700, "day": "2026-08-12", "source": "Operator's season sheet, 2026-12-29"},
+    {"state": 800, "day": "2026-12-30", "source": "Operator's season sheet, 2026-12-29"}
+  ],
+  "everfrost-end": [
+    {"state": 648, "day": "2026-09-02", "source": "Operator's season sheet, 2026-12-29"},
+    {"state": 700, "day": "2026-10-28", "source": "Operator's season sheet, 2026-12-29"}
   ],
   "dinosaur-origin": [
-    {"state": 700, "day": "2026-11-25", "source": "Operator, 2026-12-29"}
+    {"state": 648, "day": "2026-09-30", "source": "Operator's season sheet, 2026-12-29"},
+    {"state": 700, "day": "2026-11-25", "source": "Operator's season sheet, 2026-12-29"}
   ],
   "season-3-end": [
+    {"state": 648, "day": "2026-12-09", "source": "Operator's season sheet, 2026-12-29"},
     {"state": 700, "day": "2027-02-03", "source": "Operator, 2026-12-29: 36 days left"}
+  ],
+  "moonlit-elegy": [
+    {"state": 648, "day": "2027-01-27", "source": "Operator's season sheet, 2026-12-29"}
   ]
 }

@@ -18,7 +18,7 @@ from bot.cogs import server_setup  # noqa: E402
 from bot.cogs.ops import Ops  # noqa: E402
 from bot.cogs.server_setup import ServerSetup  # noqa: E402
 from bot.db import Database  # noqa: E402
-from bot.roadmap import states  # noqa: E402
+from bot.roadmap import playbook, states  # noqa: E402
 from bot.roadmap.states import OPENED, OPERATOR, Reference  # noqa: E402
 
 TODAY = date(2026, 12, 29)
@@ -30,14 +30,42 @@ def row(state: int, day: str, guild: str = "1", kind: str = S) -> dict:
 
 
 class EstimateTests(unittest.TestCase):
-    def test_starting_assumptions(self) -> None:
+    def test_the_operators_dates_are_used_as_given(self) -> None:
         r = Reference()
-        self.assertEqual((TODAY - r.estimate(OPENED, 800).day).days, 135)
-        self.assertEqual((TODAY - r.estimate(OPENED, 700).day).days, 290)
+        given = {
+            648: ("2026-01-16", "2026-05-13", "2026-06-17", "2026-09-02", "2026-09-30", "2026-12-09", "2027-01-27"),
+            700: ("2026-03-14", "2026-07-08", "2026-08-12", "2026-10-28", "2026-11-25"),
+            800: ("2026-08-15", "2026-12-09", "2026-12-30"),
+        }
+        for state, days in given.items():
+            for kind, day in zip(states.ORDER, days, strict=False):
+                self.assertEqual(r.date_for(kind, state), (date.fromisoformat(day), None), (state, kind))
+
+    def test_season_lengths_match_the_real_dates(self) -> None:
+        for (start, end), key in {(S, "everfrost-end"): S, ("dinosaur-origin", "season-3-end"): "dinosaur-origin"}.items():
+            for state, day in states.seeds()[end].items():
+                length = (day - states.seeds()[start][state]).days
+                self.assertEqual(length, playbook.load()[key]["length_days"], (state, key))
+
+    def test_states_between_are_estimated(self) -> None:
+        r = Reference()
         self.assertEqual(r.estimate(OPENED, 750).day, date(2026, 5, 30))
-        self.assertEqual(r.estimate(S, 800).day, date(2026, 12, 30))
-        self.assertEqual(r.estimate(S, 812).day, date(2027, 1, 18))
-        self.assertGreater(r.estimate(S, 700).margin, r.estimate(S, 800).margin)
+        self.assertEqual(r.estimate(S, 750).day, date(2026, 10, 21))
+        self.assertEqual(r.date_for(S, 750)[1], r.estimate(S, 750).margin)
+        # Next to a known state, the estimate is close to that state's date.
+        for state in (799, 801):
+            self.assertLessEqual(abs((r.estimate(S, state).day - date(2026, 12, 30)).days), 2)
+
+    def test_later_dates_build_on_the_states_own(self) -> None:
+        r = Reference()
+        self.assertEqual(r.estimate("everfrost-end", 800).day, date(2026, 12, 30) + timedelta(days=77))
+        self.assertEqual(r.estimate("dinosaur-origin", 800).day, date(2026, 12, 30) + timedelta(days=105))
+        for state in range(600, 900, 7):
+            days = [r.date_for(kind, state)[0] for kind in states.ORDER if r.date_for(kind, state)]
+            self.assertEqual(days, sorted(days), state)
+
+    def test_every_date_has_a_place_in_the_order(self) -> None:
+        self.assertEqual(set(states.ORDER), set(states.kinds()))
 
     def test_no_guess_far_from_known_states(self) -> None:
         r = Reference()
@@ -50,9 +78,13 @@ class EstimateTests(unittest.TestCase):
         self.assertEqual(r.season(800, date(2026, 12, 30)).phase, "opening")
         self.assertEqual(r.season(800, TODAY).phase, "pre-season")
         season = r.season(700, TODAY)
-        self.assertEqual((season.key, season.phase, season.origin), ("dinosaur-origin", "middle", "estimated"))
-        self.assertIn("about week 5", season.describe())
-        self.assertIn("probably over", r.season(700, TODAY, S).describe())
+        self.assertEqual((season.key, season.phase, season.origin), ("dinosaur-origin", "middle", "reported"))
+        self.assertIn("week 5", season.describe())
+        self.assertIn("Everfrost: over", r.season(700, TODAY, S).describe())
+        # Season 3 is over in state 648, and Season 4 is still four weeks away.
+        self.assertEqual(r.season(648, TODAY).describe(), "Dinosaur Origin: over")
+        self.assertEqual(r.season(648, date(2027, 1, 27)).key, "moonlit-elegy")
+        self.assertIn("about week 10", r.season(750, TODAY).describe())
 
     def test_state_700_fits_the_estimates(self) -> None:
         # Season 3 started there on 2026-11-25, so Season 2 was over by then.
@@ -60,12 +92,13 @@ class EstimateTests(unittest.TestCase):
         self.assertEqual((season.phase, season.week > 0), (None, True))
         self.assertEqual(Reference().estimate("season-3-end", 700).day, date(2027, 2, 3))
 
-    def test_a_reported_date_replaces_the_assumption(self) -> None:
-        r = Reference([row(800, "2027-01-04")])
-        known = r.known[(S, 800)]
+    def test_a_reported_date_replaces_the_estimate(self) -> None:
+        before = Reference().estimate(S, 812).day
+        r = Reference([row(812, (before + timedelta(days=5)).isoformat())])
+        known = r.known[(S, 812)]
         self.assertEqual((known.status, known.off), ("reported", 5))
-        self.assertEqual(r.season(800, TODAY).origin, "reported")
-        self.assertEqual(r.estimate(S, 812).day, date(2027, 1, 23))
+        self.assertEqual(r.season(812, TODAY).origin, "reported")
+        self.assertGreater(r.estimate(S, 814).day, Reference().estimate(S, 814).day)
 
     def test_a_far_off_date_waits_for_a_second_server(self) -> None:
         wrong = row(810, "2027-06-01")
@@ -78,20 +111,23 @@ class EstimateTests(unittest.TestCase):
         self.assertEqual(r.known[(S, 810)].status, "confirmed")
 
     def test_operator_and_majority_win(self) -> None:
-        r = Reference([row(800, "2026-12-20"), row(800, "2026-12-28", "2"), row(800, "2026-12-28", "3")])
-        self.assertEqual(r.known[(S, 800)].day, date(2026, 12, 28))
-        r = Reference([row(800, "2026-12-20"), row(800, "2026-12-20", "2"), row(800, "2026-12-30", OPERATOR)])
-        self.assertEqual(r.known[(S, 800)].day, date(2026, 12, 30))
+        r = Reference([row(812, "2027-01-10"), row(812, "2027-01-20", "2"), row(812, "2027-01-20", "3")])
+        self.assertEqual(r.known[(S, 812)].day, date(2027, 1, 20))
+        servers = [row(800, "2026-12-20"), row(800, "2026-12-20", "2")]
+        self.assertEqual(Reference(servers).known[(S, 800)].day, date(2026, 12, 30))
+        # A date entered with /ops state-date wins over states.json.
+        r = Reference([*servers, row(800, "2026-12-31", OPERATOR)])
+        self.assertEqual(r.known[(S, 800)].day, date(2026, 12, 31))
 
     def test_more_dates_narrow_the_margin(self) -> None:
-        r = Reference([row(s, (date(2026, 12, 28) + timedelta(days=round((s - 800) * 1.55))).isoformat())
+        r = Reference([row(s, (date(2026, 12, 30) + timedelta(days=round((s - 800) * 1.55))).isoformat())
                        for s in (796, 800, 804, 808)])
         self.assertEqual(r.estimate(S, 802).margin, states.MIN_MARGIN)
-        self.assertLessEqual(abs((r.estimate(S, 802).day - date(2026, 12, 31)).days), 1)
+        self.assertLessEqual(abs((r.estimate(S, 802).day - date(2027, 1, 2)).days), 1)
 
     def test_opening_dates_change_the_pace(self) -> None:
         r = Reference([row(900, "2026-10-05", OPERATOR, OPENED)])
-        self.assertEqual(r.estimate(OPENED, 850).day, date(2026, 9, 10))
+        self.assertEqual(r.estimate(OPENED, 850).day, date(2026, 9, 9))
         self.assertLess(r.estimate(S, 850).day, Reference().estimate(S, 850).day)
         # States opened close together don't set the pace for those beyond.
         r = Reference([row(801, "2026-08-16", OPERATOR, OPENED)])
@@ -131,7 +167,8 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
     async def test_state_alone_gives_an_estimated_season(self) -> None:
         self.assertIn("Set `state`", await self._setup())
         text = await self._setup(state=800)
-        self.assertIn("pre-season, starts around 2026-12-30", text)
+        self.assertIn("pre-season, starts 2026-12-30", text)
+        text = await self._setup(state=801)
         self.assertIn("estimated from your state's number", text)
         self.assertEqual(await self.db.state_dates(), [])
         self.assertIn("no estimate", await self._setup(state=100))
@@ -139,17 +176,23 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_season_without_advice_says_so(self) -> None:
         text = await self._setup(state=700)
-        self.assertIn("Dinosaur Origin: about week 5", text)
+        self.assertIn("Dinosaur Origin: week 5", text)
         self.assertIn("gives advice for it", text)
         text = await self._setup(season="moonlit-elegy", season_start="2026-12-20")
         self.assertIn("Moonlit Elegy", text)
         self.assertIn("no advice for it yet", text)
 
     async def test_a_real_date_is_compared_and_shared(self) -> None:
-        await self._setup(state=800)
-        text = await self._setup(season=S, season_start="2027-01-01")
+        await self._setup(state=812)
+        day = Reference().estimate(S, 812).day + timedelta(days=2)
+        text = await self._setup(season=S, season_start=day.isoformat())
         self.assertIn("2 days later than estimated", text)
-        self.assertIn("was reported for your state", await self._setup(guild=2, state=800))
+        self.assertIn("was reported for your state", await self._setup(guild=2, state=812))
+
+    async def test_a_date_for_a_recorded_state_is_checked_against_it(self) -> None:
+        await self._setup(state=800)
+        self.assertIn("matches the date recorded", await self._setup(season=S, season_start="2026-12-30"))
+        self.assertIn("Others gave 2026-12-30", await self._setup(season=S, season_start="2027-01-09"))
 
     async def test_a_corrected_state_moves_the_date(self) -> None:
         await self._setup(state=80, season=S, season_start="2026-12-28")

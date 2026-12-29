@@ -19,7 +19,8 @@ written; where the build differs, this list wins:
 - **Lookalike names** (KryOGeN, Kry0GEN) are left out of arena comparisons.
 - **Season advice** is also the first finding, so the model can pick it.
 - **Model picks** only guide the summary and are logged beside the default order.
-- **Season length** (45 days) is unconfirmed, and so is the high-spend advice.
+- **Season length** is 77 days for Everfrost and 70 for Dinosaur Origin, from real dates.
+  The high-spend advice is still unconfirmed.
 - **Dinosaur Origin** advice was approved on 2026-12-29. **Moonlit Elegy and the
   break between seasons** have draft advice waiting for approval:
   `docs/season-advice-review.md`.
