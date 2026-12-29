@@ -282,6 +282,8 @@ CREATE TABLE IF NOT EXISTS NameBackfill (
 -- Season (a playbook in bot/roadmap/playbooks) and SeasonStart (YYYY-MM-DD)
 -- are for /report roadmap. State is the server's game state number: without
 -- a SeasonStart, the date is estimated from it (bot/roadmap/states.py).
+-- ReportVisibility: 'public' = /report replies are posted for everyone;
+-- NULL = only the person who ran it sees them, until they share.
 -- Older databases get the columns after UpdatedAt from _migrate_guild_settings_columns.
 CREATE TABLE IF NOT EXISTS GuildSettings (
     GuildId         TEXT PRIMARY KEY,
@@ -291,7 +293,8 @@ CREATE TABLE IF NOT EXISTS GuildSettings (
     DefaultWeek     TEXT,
     Season          TEXT,
     SeasonStart     TEXT,
-    State           TEXT
+    State           TEXT,
+    ReportVisibility TEXT
 );
 
 -- The master reference of game dates, shared by all servers: the day a state
@@ -369,7 +372,9 @@ SUGGESTION_STATUSES = ("open", "accepted", "rejected", "stale")
 SUGGESTION_CONFIDENCE = ("normal", "high")
 
 # GuildSettings columns added after the table first shipped (TEXT, NULL = unset).
-GUILD_SETTINGS_ADDED_COLUMNS = ("ReportChannelId", "DefaultWeek", "Season", "SeasonStart", "State")
+GUILD_SETTINGS_ADDED_COLUMNS = (
+    "ReportChannelId", "DefaultWeek", "Season", "SeasonStart", "State", "ReportVisibility",
+)
 DEFAULT_WEEK_CHOICES = ("current", "last")
 
 
@@ -2945,10 +2950,11 @@ class Database:
     async def guild_settings(self, guild_id: str) -> dict[str, Any]:
         """This server's /setup options, None where unset:
         {"trivia_channel_id", "report_channel_id", "default_week", "season", "season_start",
-        "state"}."""
+        "state", "report_visibility"}."""
         async with self.conn.execute(
             """
-            SELECT TriviaChannelId, ReportChannelId, DefaultWeek, Season, SeasonStart, State
+            SELECT TriviaChannelId, ReportChannelId, DefaultWeek, Season, SeasonStart, State,
+                   ReportVisibility
             FROM GuildSettings WHERE GuildId = ?
             """,
             (guild_id,),
@@ -2961,6 +2967,7 @@ class Database:
             "season": (row["Season"] or None) if row else None,
             "season_start": (row["SeasonStart"] or None) if row else None,
             "state": (row["State"] or None) if row else None,
+            "report_visibility": (row["ReportVisibility"] or None) if row else None,
         }
 
     async def report_channel_id(self, guild_id: str) -> str | None:
@@ -3014,6 +3021,12 @@ class Database:
     async def set_state(self, guild_id: str, state: str | None) -> None:
         """The server's game state number, or None."""
         await self._set_guild_setting(guild_id, "State", state)
+
+    async def set_report_visibility(self, guild_id: str, visibility: str | None) -> None:
+        """'public', or None for private (the default)."""
+        if visibility not in (None, "public"):
+            raise ValueError("visibility must be 'public' or None")
+        await self._set_guild_setting(guild_id, "ReportVisibility", visibility)
 
     async def state_dates(self) -> list[dict[str, Any]]:
         """Every StateDate row, for bot.roadmap.states.Reference."""

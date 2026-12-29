@@ -201,7 +201,7 @@ class ReportCommandTests(_DbCase):
         cog = Reports(bot)  # type: ignore[arg-type]
         scope = ReportScope("g1", None if server_wide else ["c1"], server_wide, {})
         interaction = SimpleNamespace(
-            guild=None,
+            guild=None, guild_id=1,
             response=SimpleNamespace(defer=AsyncMock(), is_done=lambda: True),
             followup=SimpleNamespace(send=AsyncMock()),
         )

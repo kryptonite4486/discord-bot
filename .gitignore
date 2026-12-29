@@ -12,6 +12,7 @@ env/
 
 # Environment / secrets
 .env
+.env.testing
 *.pem
 
 # Data & runtime
