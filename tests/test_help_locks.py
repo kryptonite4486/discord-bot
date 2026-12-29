@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from bot.cogs.admin import Admin  # noqa: E402
+from bot.cogs.detailed import Detailed  # noqa: E402
 from bot.cogs.help_cmd import HELP_TEXT, HelpCmd  # noqa: E402
 from bot.cogs.ingest import Ingest  # noqa: E402
 from bot.cogs.reports import Reports  # noqa: E402
@@ -25,7 +26,10 @@ ALLIANCE_ONLY = {
     "ingest zip", "ingest batch", "admin duplicates", "admin rename-player",
     "admin name-review",
 }
-COMMAND_ONLY = {"report roadmap"}
+COMMAND_ONLY = {
+    "report roadmap", "detailed help", "detailed import", "detailed player", "detailed top",
+    "detailed growth", "detailed trend", "detailed alliances", "detailed rename",
+}
 
 
 def _commands():
@@ -35,7 +39,7 @@ def _commands():
     ))
     return [
         cmd
-        for cog in (Reports(bot), Ingest(bot), Admin(bot))  # type: ignore[arg-type]
+        for cog in (Reports(bot), Ingest(bot), Admin(bot), Detailed(bot))  # type: ignore[arg-type]
         for cmd in cog.walk_app_commands()
     ]
 
@@ -103,7 +107,7 @@ class HelpTextTests(unittest.IsolatedAsyncioTestCase):
         locked = locked_commands([*_commands(), fake], MID)
         self.assertEqual(
             {k: t.name for k, t in locked.items()},
-            {"report week": "Command", "report roadmap": "Command"},
+            dict.fromkeys({"report week", *COMMAND_ONLY}, "Command"),
         )
         self.assertEqual(locked_commands([fake], FULL), {})
 
@@ -140,7 +144,7 @@ class HelpTextTests(unittest.IsolatedAsyncioTestCase):
         inter.response = SimpleNamespace(defer=AsyncMock())
         inter.followup = SimpleNamespace(send=send)
         bot = SimpleNamespace(
-            get_cog=lambda name: None, tree=SimpleNamespace(walk_commands=_commands),
+            tree=SimpleNamespace(walk_commands=_commands),
             settings=SimpleNamespace(support_url="https://discord.gg/support"),
         )
         await HelpCmd.help_slash.callback(HelpCmd(bot), inter)  # type: ignore[arg-type]

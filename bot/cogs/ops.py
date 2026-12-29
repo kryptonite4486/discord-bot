@@ -36,7 +36,7 @@ from bot.utils.capacity import (
     summarize_usage,
 )
 from bot.utils.command_sync import sync_commands, sync_control_guild
-from bot.utils.export import build_export, upload_limit
+from bot.utils.export import build_detailed_export, build_export, upload_limit
 from bot.utils.fair_queue import LEVEL_NAMES, GuildQueueState
 from bot.utils.gametime import game_today
 from bot.utils.gift_codes import code_hint, generate_code, hash_code, normalize_code
@@ -158,7 +158,6 @@ async def run_command_sync(bot: commands.Bot) -> str:
         list(bot.guilds),
         dev_guild_id=s.dev_guild_id,
         control_guild_id=s.control_guild_id,
-        extra_guild_ids=getattr(s, "detailed_guild_ids", ()),
     )
     return result.summary()
 
@@ -465,6 +464,7 @@ def format_show(
     used: int,
     now: str,
     trial_claimed_at: str | None = None,
+    detailed_used: int = 0,
 ) -> str:
     active = [r for r in rows if not r["RevokedAt"] and r["StartsAt"] <= now
               and (r["EndsAt"] is None or r["EndsAt"] > now)]
@@ -472,7 +472,8 @@ def format_show(
     lines = [
         f"**{name or 'Unknown server (bot not in it)'}** `{guild_id}`",
         f"Plan: **{status.describe()}** · screenshots this week: "
-        f"{used}/{status.policy.ocr_images_per_week}",
+        f"{used}/{status.policy.ocr_images_per_week}"
+        f" · `/detailed`: {detailed_used}/{status.policy.detailed_images_per_week}",
         f"Free trial: started {trial_claimed_at[:10]}" if trial_claimed_at
         else "Free trial: not used (available)",
     ]
@@ -928,10 +929,11 @@ class Ops(commands.Cog):
         rows = await self.bot.db.entitlements_for(guild_id)
         audit = await self.bot.db.entitlement_audit(guild_id)
         used = await self.bot.tiers.ocr_used_this_week(guild_id)
+        detailed_used = await self.bot.tiers.ocr_used_this_week(guild_id, detailed=True)
         trial = await self.bot.db.trial_claimed_at(guild_id)
         await interaction.response.send_message(
             format_show(guild_id, self._guild_name(guild_id), rows, audit, used,
-                        self._now().strftime(_TS), trial),
+                        self._now().strftime(_TS), trial, detailed_used),
             ephemeral=True,
         )
 
@@ -1181,9 +1183,13 @@ class Ops(commands.Cog):
                 ephemeral=True,
             )
             return
-        log.warning("/ops export by %s: %d row(s) for guild %s as %s",
-                    interaction.user, result.rows, guild_id, result.filename)
-        if not result.rows:
+        detailed = await build_detailed_export(
+            self.bot.db, guild_id, target, fmt=fmt, limit=upload_limit(interaction.guild)
+        )
+        log.warning("/ops export by %s: %d row(s), %s detailed, for guild %s as %s",
+                    interaction.user, result.rows, detailed.rows if detailed else "too many",
+                    guild_id, result.filename)
+        if not result.rows and detailed is not None and not detailed.rows:
             await interaction.followup.send(f"Nothing is stored for {label}.", ephemeral=True)
             return
         zipped = " (zipped)" if result.zipped else ""
@@ -1192,6 +1198,18 @@ class Ops(commands.Cog):
             file=discord.File(io.BytesIO(result.data), filename=result.filename),
             ephemeral=True,
         )
+        if detailed is None:
+            await interaction.followup.send(
+                "⚠️ Its detailed player stats are too big to upload here even zipped. "
+                "Use `/ops backup` and query the backup on the host.",
+                ephemeral=True,
+            )
+        elif detailed.rows:
+            await interaction.followup.send(
+                f"**{detailed.rows}** row(s) of detailed player stats for {label}, every week.",
+                file=discord.File(io.BytesIO(detailed.data), filename=detailed.filename),
+                ephemeral=True,
+            )
 
     @ops.command(name="purges", description="Servers that removed the bot and when their data will be deleted")
     async def purges(self, interaction: discord.Interaction) -> None:
@@ -1290,7 +1308,11 @@ class Ops(commands.Cog):
                 seconds_per_image=secs,
                 slots=self.bot.settings.ocr_max_concurrency,
                 peak_day_share=share,
-                quotas={t.name: t.ocr_images_per_week for t in (FREE, MID, FULL)},
+                # /detailed has its own allowance but the same OCR slots.
+                quotas={
+                    t.name: t.ocr_images_per_week + t.detailed_images_per_week
+                    for t in (FREE, MID, FULL)
+                },
                 utilization=utilization / 100,
             )
         await interaction.followup.send(

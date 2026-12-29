@@ -173,6 +173,22 @@ class TierServiceTests(_DbCase):
         await self.grant(tier="mid")
         self.assertEqual(await tiers.reserve_ocr("g1", 40), (40, 0, 250))
 
+    async def test_detailed_has_its_own_allowance(self) -> None:
+        tiers = Tiers(self.db, enforced=True)
+        await self.grant(tier="full")
+        # ocr_images counts every image; 2,450 of these were /detailed's.
+        await self.db.add_usage(
+            "g1", quota_week_start().isoformat(), {"ocr_images": 3400, "detailed_images": 2450}
+        )
+        self.assertEqual(await tiers.reserve_ocr("g1", 101, detailed=True), (50, 2450, 2500))
+        self.assertEqual(await tiers.reserve_ocr("g1", 60), (50, 950, 1000))
+        tiers.release_ocr("g1", 50, detailed=True)
+        self.assertEqual((await tiers.reserve_ocr("g1", 1))[0], 0)  # still running
+        self.assertEqual((await tiers.reserve_ocr("g1", 1, detailed=True))[0], 1)
+
+    def test_only_command_has_detailed(self) -> None:
+        self.assertEqual([t.detailed_images_per_week for t in (FREE, MID, FULL)], [0, 0, 2500])
+
 
 class _Response:
     def __init__(self, done=False):

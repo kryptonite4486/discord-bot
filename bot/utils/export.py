@@ -1,7 +1,8 @@
 """Per-server data export as CSV or JSON (/data export, /ops export).
 
 Exports hold the server's WeeklyMetrics rows: player, metric, value, week,
-channel and update time. Trivia scores, server settings, entitlements and
+channel and update time. Whole-server exports come with a second file of the
+detailed player stats (/detailed), if there are any. Trivia scores, server settings, entitlements and
 usage counters are left out; see docs/monetization-plan.md §2 item 11.
 
 A file over the server's Discord upload limit is zipped. If even the zip
@@ -26,6 +27,11 @@ from bot.utils.guild import channel_display_name
 DEFAULT_UPLOAD_LIMIT = 10 * 1024 * 1024
 FORMATS = ("csv", "json")
 COLUMNS = ("player", "metric", "value", "week", "channel_name", "channel_id", "updated_at")
+DETAILED_COLUMNS = (
+    "player", "alliance_tag", "alliance_name", "week", "power", "kills",
+    "structure", "tech", "troop", "hero", "mod_vehicle",
+    "alliance_leader", "alliance_power", "alliance_members",
+)
 
 
 @dataclass(frozen=True)
@@ -61,9 +67,9 @@ def export_records(rows: list[dict], guild: discord.Guild | None) -> list[dict]:
     return records
 
 
-def render_csv(records: list[dict]) -> bytes:
+def render_csv(records: list[dict], columns: tuple[str, ...] = COLUMNS) -> bytes:
     buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=COLUMNS, lineterminator="\n")
+    writer = csv.DictWriter(buf, fieldnames=columns, lineterminator="\n")
     writer.writeheader()
     writer.writerows(records)
     # BOM so Excel opens player names with non-Latin characters correctly.
@@ -137,6 +143,58 @@ async def build_export(
         data = render_json(records, meta)
     label = scope if channel_id is None else f"channel-{channel_id}"
     name = export_filename(guild_id, label, fmt, from_week, to_week)
+    fitted = fit_upload(name, data, limit if limit is not None else upload_limit(guild))
+    if fitted is None:
+        return None
+    name, data, zipped = fitted
+    return ExportFile(name, data, len(records), zipped)
+
+
+async def build_detailed_export(
+    db,
+    guild_id: str,
+    guild: discord.Guild | None,
+    *,
+    fmt: str,
+    from_week: str | None = None,
+    to_week: str | None = None,
+    limit: int | None = None,
+    now: datetime | None = None,
+) -> ExportFile | None:
+    """The server's detailed player stats, one row per player and week.
+
+    Same rules as build_export; ``rows`` is 0 when there are none.
+    """
+    if fmt not in FORMATS:
+        raise ValueError(f"Unknown export format {fmt!r}")
+    captures = {(a["week"], a["tag"]): a for a in await db.detailed_alliances(guild_id)}
+    records = []
+    for r in await db.detailed_players(
+        guild_id, since=from_week or "", until=to_week or "9999"
+    ):
+        capture = captures.get((r["week"], r["tag"]), {})
+        records.append({
+            "player": r["player"],
+            "alliance_tag": r["tag"],
+            "alliance_name": capture.get("name"),
+            "week": r["week"],
+            **{k: r[k] for k in ("power", "kills", "structure", "tech", "troop", "hero", "mod_vehicle")},
+            "alliance_leader": capture.get("leader"),
+            "alliance_power": capture.get("power"),
+            "alliance_members": capture.get("members"),
+        })
+    if fmt == "csv":
+        data = render_csv(records, DETAILED_COLUMNS)
+    else:
+        data = render_json(records, {
+            "guild_id": guild_id,
+            "scope": "detailed",
+            "from_week": from_week,
+            "to_week": to_week,
+            "exported_at": (now or datetime.now(timezone.utc)).strftime("%Y-%m-%d %H:%M:%S"),
+            "row_count": len(records),
+        })
+    name = export_filename(guild_id, "detailed", fmt, from_week, to_week)
     fitted = fit_upload(name, data, limit if limit is not None else upload_limit(guild))
     if fitted is None:
         return None

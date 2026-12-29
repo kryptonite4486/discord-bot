@@ -8,8 +8,6 @@ copies are removed here. The exceptions:
   registered to that server alone and never cleared.
 - DEV_GUILD_ID gets a per-server copy of everything (and no global sync) so
   command changes show up instantly while developing.
-- DETAILED_GUILD_IDS servers get /detailed on top of the global commands. One
-  taken off the list loses it at the next sync, like any leftover copy.
 """
 
 from __future__ import annotations
@@ -31,8 +29,6 @@ class SyncResult:
     control_count: int | None = None
     control_error: str | None = None
     cleared: list[discord.abc.Snowflake] = field(default_factory=list)
-    extra_count: int = 0  # servers with commands of their own (/detailed)
-    extra_failed: list[int] = field(default_factory=list)
 
     def summary(self) -> str:
         lines = []
@@ -50,11 +46,6 @@ class SyncResult:
             lines.append(f"Synced **{self.control_count}** commands to the control server.")
         if self.control_error:
             lines.append(f"⚠️ Control server not synced: {self.control_error}")
-        if self.extra_count:
-            lines.append(f"Synced server-only commands to **{self.extra_count}** listed server(s).")
-        if self.extra_failed:
-            ids = ", ".join(f"`{i}`" for i in self.extra_failed)
-            lines.append(f"⚠️ `DETAILED_GUILD_IDS` server(s) not synced: {ids}. Is the bot in them?")
         if self.cleared:
             names = ", ".join(f"**{getattr(g, 'name', g.id)}**" for g in self.cleared)
             lines.append(f"Removed duplicate command copies from {names}.")
@@ -67,13 +58,8 @@ async def sync_commands(
     *,
     dev_guild_id: int | None = None,
     control_guild_id: int | None = None,
-    extra_guild_ids: Iterable[int] = (),
 ) -> SyncResult:
-    """Register commands and clean duplicate per-server copies in ``guilds``.
-
-    ``extra_guild_ids``: servers with commands registered to them alone.
-    """
-    extra = set(extra_guild_ids) - {control_guild_id, dev_guild_id}
+    """Register commands and clean duplicate per-server copies in ``guilds``."""
     result = SyncResult()
     if dev_guild_id:
         dev = discord.Object(id=dev_guild_id)
@@ -81,9 +67,7 @@ async def sync_commands(
         result.dev_count = len(await tree.sync(guild=dev))
     else:
         result.global_count = len(await tree.sync())
-        result.cleared = await clear_guild_copies(
-            tree, guilds, skip_ids={control_guild_id, *extra}
-        )
+        result.cleared = await clear_guild_copies(tree, guilds, skip_ids={control_guild_id})
     if control_guild_id and control_guild_id != dev_guild_id:
         try:
             synced = await tree.sync(guild=discord.Object(id=control_guild_id))
@@ -94,13 +78,6 @@ async def sync_commands(
                 "Cannot register /ops in control guild %s: the bot is not in it",
                 control_guild_id,
             )
-    for guild_id in sorted(extra):
-        try:
-            await tree.sync(guild=discord.Object(id=guild_id))
-            result.extra_count += 1
-        except discord.HTTPException as exc:
-            result.extra_failed.append(guild_id)
-            log.warning("Cannot register commands in listed guild %s: %s", guild_id, exc)
     return result
 
 
