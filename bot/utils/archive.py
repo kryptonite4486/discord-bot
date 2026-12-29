@@ -60,7 +60,7 @@ def _skip_member(info: zipfile.ZipInfo) -> bool:
     return _is_junk(info) or not is_image_name(info.filename)
 
 
-def _is_valid_image(data: bytes) -> bool:
+def is_readable_image(data: bytes) -> bool:
     try:
         with Image.open(io.BytesIO(data)) as img:
             img.verify()
@@ -135,7 +135,7 @@ def extract_images_from_zip(
                 warnings.append(f"Skipped `{info.filename}` (too large).")
                 continue
             total += len(blob)
-            if not _is_valid_image(blob):
+            if not is_readable_image(blob):
                 warnings.append(f"Skipped `{info.filename}` (not a readable image).")
                 continue
             images.append(
