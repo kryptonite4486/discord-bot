@@ -23,7 +23,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot.db.database import USAGE_KINDS
-from bot.roadmap import playbook, states
+from bot.roadmap import states
 from bot.utils.abuse import FREE_LINK_DAYS, PersonServers, UserWindow
 from bot.utils.backup import create_backup, last_backup_time
 from bot.utils.capacity import (
@@ -1018,16 +1018,14 @@ class Ops(commands.Cog):
             return
         await interaction.response.send_message(text, ephemeral=True)
 
-    @ops.command(name="state-date", description="Record the day a state opened or a season started there")
+    @ops.command(name="state-date", description="Record the day a state opened, or a season started or ended there")
     @app_commands.describe(
         state="The state's number",
         what="What happened that day",
         day="YYYY-MM-DD; leave out to remove the date you entered before",
     )
     @app_commands.choices(what=[
-        app_commands.Choice(name="State opened", value=states.OPENED),
-        *(app_commands.Choice(name=f"{name} started", value=key)
-          for key, name in playbook.seasons().items()),
+        app_commands.Choice(name=name, value=kind) for kind, name in states.kinds().items()
     ])
     async def state_date(
         self,

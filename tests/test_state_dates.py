@@ -35,8 +35,8 @@ class EstimateTests(unittest.TestCase):
         self.assertEqual((TODAY - r.estimate(OPENED, 800).day).days, 135)
         self.assertEqual((TODAY - r.estimate(OPENED, 700).day).days, 290)
         self.assertEqual(r.estimate(OPENED, 750).day, date(2026, 5, 30))
-        self.assertEqual(r.estimate(S, 800).day, date(2026, 12, 28))
-        self.assertEqual(r.estimate(S, 812).day, date(2027, 1, 16))
+        self.assertEqual(r.estimate(S, 800).day, date(2026, 12, 30))
+        self.assertEqual(r.estimate(S, 812).day, date(2027, 1, 18))
         self.assertGreater(r.estimate(S, 700).margin, r.estimate(S, 800).margin)
 
     def test_no_guess_far_from_known_states(self) -> None:
@@ -47,16 +47,22 @@ class EstimateTests(unittest.TestCase):
 
     def test_season_phase_from_the_state(self) -> None:
         r = Reference()
-        self.assertEqual(r.season(800, TODAY).phase, "opening")
-        self.assertEqual(r.season(808, TODAY).phase, "pre-season")
+        self.assertEqual(r.season(800, date(2026, 12, 30)).phase, "opening")
+        self.assertEqual(r.season(800, TODAY).phase, "pre-season")
         season = r.season(700, TODAY)
         self.assertEqual((season.phase, season.origin), (None, "estimated"))
         self.assertIn("probably over", season.describe())
 
+    def test_state_700_fits_the_estimates(self) -> None:
+        # At least 5 weeks into Season 3 on 2026-12-29, so Season 2 was over by 2026-11-24.
+        season = Reference().season(700, date(2026, 11, 24))
+        self.assertEqual((season.phase, season.week > 0), (None, True))
+        self.assertEqual(Reference().estimate("season-3-end", 700).day, date(2027, 2, 3))
+
     def test_a_reported_date_replaces_the_assumption(self) -> None:
         r = Reference([row(800, "2027-01-04")])
         known = r.known[(S, 800)]
-        self.assertEqual((known.status, known.off), ("reported", 7))
+        self.assertEqual((known.status, known.off), ("reported", 5))
         self.assertEqual(r.season(800, TODAY).origin, "reported")
         self.assertEqual(r.estimate(S, 812).day, date(2027, 1, 23))
 
@@ -124,7 +130,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
     async def test_state_alone_gives_an_estimated_season(self) -> None:
         self.assertIn("Set `state`", await self._setup())
         text = await self._setup(state=800)
-        self.assertIn("about week 1, opening phase", text)
+        self.assertIn("pre-season, starts around 2026-12-30", text)
         self.assertIn("estimated from your state's number", text)
         self.assertEqual(await self.db.state_dates(), [])
         self.assertIn("no estimate", await self._setup(state=100))
@@ -132,7 +138,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_real_date_is_compared_and_shared(self) -> None:
         await self._setup(state=800)
-        text = await self._setup(season=S, season_start="2026-12-30")
+        text = await self._setup(season=S, season_start="2027-01-01")
         self.assertIn("2 days later than estimated", text)
         self.assertIn("was reported for your state", await self._setup(guild=2, state=800))
 

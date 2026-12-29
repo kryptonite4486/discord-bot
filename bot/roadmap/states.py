@@ -27,6 +27,8 @@ from bot.roadmap import playbook
 
 SEED_FILE = Path(__file__).with_name("states.json")
 OPENED = "opened"
+# Dates worth collecting for a season that has no playbook yet.
+EXTRA_KINDS = {"season-3": "Season 3 start", "season-3-end": "Season 3 end"}
 OPERATOR = ""  # StateDate.GuildId of dates the operator entered
 MAX_STATE = 9999
 # Reports this close are the same date (time zones, "the day before").
@@ -214,6 +216,15 @@ async def guild_season(db: Any, settings: Mapping[str, Any], today: date) -> pla
     return reference.season(int(settings["state"]), today, settings.get("season"))
 
 
+def kinds() -> dict[str, str]:
+    """{kind: label} of every date the reference collects."""
+    return {
+        OPENED: "State opening",
+        **{key: f"{name} start" for key, name in playbook.seasons().items()},
+        **EXTRA_KINDS,
+    }
+
+
 def _plural(days: int) -> str:
     return f"{days} day{'' if days == 1 else 's'}"
 
@@ -245,9 +256,8 @@ def report_note(reference: Reference, kind: str, state: int, day: date) -> str:
 
 def table(reference: Reference, today: date) -> str:
     """The master reference, for /ops states."""
-    names = {OPENED: "Opened", **playbook.seasons()}
     lines = []
-    for kind, name in names.items():
+    for kind, name in kinds().items():
         rows = [(s, k) for (what, s), k in sorted(reference.known.items()) if what == kind]
         assumed = [(s, d) for s, d in sorted(seeds().get(kind, {}).items())
                    if reference.known.get((kind, s), None) is None
@@ -271,10 +281,10 @@ def state_text(reference: Reference, state: int, today: date) -> str:
         about = "" if opened[1] is None else f" (estimated, within about {_plural(opened[1])})"
         lines.append(f"• Opened {opened[0].isoformat()}{about}: {_plural((today - opened[0]).days)} ago"
                      if opened[0] <= today else f"• Opens {opened[0].isoformat()}{about}")
-    for key, name in playbook.seasons().items():
-        if best := reference.date_for(key, state):
+    for key, name in kinds().items():
+        if key != OPENED and (best := reference.date_for(key, state)):
             about = "reported" if best[1] is None else f"estimated, within about {_plural(best[1])}"
-            lines.append(f"• {name} starts {best[0].isoformat()} ({about})")
+            lines.append(f"• {name}: {best[0].isoformat()} ({about})")
     if len(lines) == 1:
         lines.append(f"Too far from the known states to estimate (over {MAX_DISTANCE} away).")
     return "\n".join(lines)

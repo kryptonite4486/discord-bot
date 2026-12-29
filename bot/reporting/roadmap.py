@@ -99,7 +99,7 @@ def card(
             notes.append(f"The start, {season.starts.isoformat()}, is estimated from your state's number, "
                          f"within about {season.margin} days. An admin can set the real date with /setup.")
         if season.phase is None and season.week > 0:
-            notes.append("Set the next season with /setup.")
+            notes.append("There's no advice for the season after it yet.")
         elif season.phase == "closing":
             notes.append(f"The end date, {season_end(season).isoformat()}, is an estimate.")
     notes.append(f"Stats from week {a.week}. Hero roster, stars and stockpiles aren't known.")
