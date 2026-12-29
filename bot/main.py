@@ -73,6 +73,7 @@ class LastZAssistant(commands.Bot):
         self.health = HealthState(
             heartbeat_url=getattr(settings, "heartbeat_url", None),
             last_alive=last_healthy_at(),
+            instance=getattr(settings, "bot_instance", "production"),
         )
 
         # Central guild-only gate so every slash command (and future cogs) inherit it.
@@ -125,10 +126,11 @@ class LastZAssistant(commands.Bot):
     async def on_ready(self) -> None:
         user = self.user
         log.info(
-            "Logged in as %s (id=%s) version=%s guilds=%d",
+            "Logged in as %s (id=%s) version=%s instance=%s guilds=%d",
             user,
             user.id if user else "?",
             __version__,
+            getattr(self.settings, "bot_instance", "production"),
             len(self.guilds),
         )
         if not self._commands_synced:
