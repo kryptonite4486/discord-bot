@@ -16,7 +16,7 @@ from bot.config import resolve_metric
 from bot.reporting import charts, formatters
 from bot.reporting import roadmap as roadmap_report
 from bot.reporting.detailed import partial_captures
-from bot.roadmap import playbook, rules, writer
+from bot.roadmap import playbook, rules, states, writer
 from bot.roadmap.data import find_player, latest_week, player_labels, weekly_metrics
 from bot.utils.fair_queue import FairQueue
 from bot.utils.gametime import game_today
@@ -947,7 +947,7 @@ class Reports(commands.Cog):
         partial = partial_captures(rows, alliances)
         settings = await db.guild_settings(guild_id)
         today = game_today()
-        season = playbook.season_on(settings["season"], settings["season_start"], today)
+        season = await states.guild_season(db, settings, today)
         analysis = rules.analyse(row, rows, weekly, partial=partial)
         advice = playbook.advice_for(analysis.conditions, season, faction=faction, spend=spend)
         lead = next((a for a in advice if a.season and not a.private), None)

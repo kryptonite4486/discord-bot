@@ -151,6 +151,8 @@ docker compose up --build -d
 | `/setup clear_trivia_channel:True` | Remove the trivia channel |
 | `/setup report_channel:<#channel>` | Where the bot posts notices for this server, such as a gifted plan |
 | `/setup clear_report_channel:True` | Remove the report channel; the bot then never posts on its own |
+| `/setup state:<number>` | Your game state, so the bot can estimate when its season starts (`0` removes it) |
+| `/setup season:<season> season_start:<YYYY-MM-DD>` | The real start date, if you know it. `season:Clear` goes back to the estimate |
 | `/setup default_week:<Current week\|Last week\|Bot default>` | The week `/add`, `/ingest` and `/report week` use when you don't give one |
 
 **We recommend a dedicated trivia channel** (e.g. `#trivia`), so matches stay out of the channels that hold your alliance's stats. Once one is set:
@@ -186,6 +188,8 @@ These act on the whole bot, so only users in `BOT_OWNER_IDS` can run them, and t
 | `/ops code create <tier> <duration> <uses> [expires] [note]` | Make a gift code that up to `uses` servers can redeem with `/redeem`; `expires` is the number of days it stays redeemable (default: until used up or revoked). The code is shown once: only its hash is stored |
 | `/ops code list [include_inactive]` | Codes by number and last four characters, with uses and status |
 | `/ops code revoke <code_id> <reason> [revoke_redeemed]` | Stop a code being redeemed; `revoke_redeemed` also revokes the plans servers already got from it |
+| `/ops states [state]` | The shared reference of state dates: each known date, how it compares with the estimate, and ⚠️ on dates not used until confirmed. With `state`: that state's dates, estimated where unknown |
+| `/ops state-date <state> <what> [day]` | Record the day a state opened or a season started there; your date wins over servers' dates. Without `day`: remove it |
 | `/ops usage [days]` | OCR usage per server for the last N days (default 7): batches, images, failures, OCR minutes, seconds per image, average queue wait, and the busiest day |
 | `/ops abuse` | Abuse controls: the people who started the most OCR requests in the current rate-limit window (requests, images, refusals; per server), and people who use OCR in more than `FREE_SERVERS_PER_OWNER` Free servers, with those servers |
 | `/ops capacity [days] [utilization] [seconds_per_image]` | OCR capacity from the usage ledger (default 28 days): seconds per image overall and per server, images per weekday, busiest days, queue wait, failure rate, and how many Free, Alliance and Command servers at full quota fit at the peak day. `scripts/benchmark_ocr.py` times the OCR on the sample screenshots offline. See `docs/monetization-plan.md` §2 item 14 |
@@ -291,7 +295,9 @@ Reports use the latest captured week unless you name one. "State" means all capt
 
 - **Who can use it:** servers on **Command**, even while `TIERS_ENFORCED` is off (`ALWAYS_ENFORCED` in `bot/utils/tiers.py`). It reads `/detailed` data, so the server must also be in `DETAILED_GUILD_IDS`, and in the control server only operators can use it.
 - **Private first:** only the person who runs it sees the card. **Share in this channel** posts it without the advice that depends on `spend`. **Leader notes** (activity from Versus, donations and kills) shows only to people with Manage Server. `faction` and `spend` aren't stored or logged.
-- **Season advice:** set the season and the day it starts in your state with `/setup season: season_start:`. Without it, roadmaps give only advice that suits any season. A new season is a new playbook file.
+- **Season advice:** set your state's number with `/setup state:`, and the season's start is estimated; or give the real day with `season:` and `season_start:`. With neither, roadmaps give only advice that suits any season. A new season is a new playbook file.
+- **State dates** (`bot/roadmap/states.py`): the game publishes no dates, but each state opens once the one before is full. So opening days are read off a line through the known ones, and a season is assumed to start at about the same state age as in the nearest known states. `bot/roadmap/states.json` holds the first assumptions (state 700 opened about 2026-05-23, state 800 about 2026-08-16, its Everfrost about 2026-12-28: 0.85 days per state, and an age of 134 days).
+- **Master reference:** every date given with `/setup` or `/ops state-date` goes in the `StateDate` table, is compared with the estimate, and improves the estimates for nearby states. Two servers within 3 days of each other, or the operator, confirm a date. A single date more than 28 days from the estimate still applies in the server that gave it, but isn't used for others until confirmed. States more than 150 away from a known one get no estimate: older states had their seasons in another order.
 - **Summary:** with `ROADMAP_LLM_ENABLED=true`, a local model picks the lead findings and writes the summary. It gets the calculated findings only: no player name, leader notes or spend. Replies are checked for invented numbers and banned topics. If the model is off, slow (over 60 seconds) or fails the checks twice, the card uses a standard summary.
 
 ### Plans

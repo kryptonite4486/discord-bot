@@ -31,7 +31,8 @@ Setup (Manage Server)
                          (trivia only there; /add and /ingest refused there)
                          report_channel: where the bot posts notices
                          default_week: current or last week when none given
-                         season + season_start: season advice in roadmaps
+                         state: your state's number, to estimate season dates
+                         season + season_start: the real date, if you know it
 
 Add / Ingest
   /add versus       Add Versus Points for a player

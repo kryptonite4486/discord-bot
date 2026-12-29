@@ -92,9 +92,12 @@ def card(
         embed.add_field(name="Targets", value=_targets(a), inline=False)
     notes = []
     if season is None:
-        notes.append("Season advice is off: an admin can set the season with /setup.")
+        notes.append("Season advice is off: an admin can set your state's number with /setup.")
     else:
         notes.append(season.describe() + ".")
+        if season.origin == "estimated":
+            notes.append(f"The start, {season.starts.isoformat()}, is estimated from your state's number, "
+                         f"within about {season.margin} days. An admin can set the real date with /setup.")
         if season.phase is None and season.week > 0:
             notes.append("Set the next season with /setup.")
         elif season.phase == "closing":

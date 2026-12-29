@@ -10,6 +10,8 @@ written; where the build differs, this list wins:
   The stats channel, arena channel and home alliance settings weren't needed: the
   channel holding most of the player's alliance is used, and any captured player
   can have a roadmap.
+- **Season dates** are estimated from the state's number when nobody has given the
+  real one (`bot/roadmap/states.py`), and every date given improves the estimates.
 - **Biggest gap** is the one worth most power, not the largest percentage.
 - **Targets** use the 20 accounts above in the alliance, then the next 20. Each
   stage asks for 3% to 12% more, because the best accounts are far apart.
