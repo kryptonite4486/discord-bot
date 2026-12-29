@@ -2,11 +2,11 @@
   "season": "dinosaur-origin",
   "name": "Dinosaur Origin",
   "known_as": ["Season 3", "Dinosaurs"],
-  "length_days": 71,
+  "length_days": 70,
   "heroes": [],
   "facts": [
     {"id": "s3-length", "status": "unconfirmed", "checked": "2026-12-29",
-     "text": "The season lasts at least 71 days: on 2026-12-29, state 700 was at least 5 weeks in with 36 days left.",
+     "text": "The season lasts 70 days (10 weeks): in state 700 it started on 2026-11-25, and on 2026-12-29 it had 36 days left.",
      "sources": ["Operator, 2026-12-29"]}
   ],
   "advice": []
