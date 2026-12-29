@@ -149,6 +149,11 @@ def season_on(key: str | None, starts: str | None, today: date) -> Season | None
     return Season(book["season"], book["name"], phase, day // 7 + 1 if day >= 0 else 0, start)
 
 
+def has_advice(season: Season) -> bool:
+    """False for a season that is only known by its dates so far."""
+    return bool(load()[season.key].get("advice"))
+
+
 def season_end(season: Season) -> date:
     return season.starts + timedelta(days=load()[season.key]["length_days"])
 

@@ -50,12 +50,13 @@ class EstimateTests(unittest.TestCase):
         self.assertEqual(r.season(800, date(2026, 12, 30)).phase, "opening")
         self.assertEqual(r.season(800, TODAY).phase, "pre-season")
         season = r.season(700, TODAY)
-        self.assertEqual((season.phase, season.origin), (None, "estimated"))
-        self.assertIn("probably over", season.describe())
+        self.assertEqual((season.key, season.phase, season.origin), ("dinosaur-origin", "middle", "estimated"))
+        self.assertIn("about week 6", season.describe())
+        self.assertIn("probably over", r.season(700, TODAY, S).describe())
 
     def test_state_700_fits_the_estimates(self) -> None:
         # At least 5 weeks into Season 3 on 2026-12-29, so Season 2 was over by 2026-11-24.
-        season = Reference().season(700, date(2026, 11, 24))
+        season = Reference().season(700, date(2026, 11, 24), S)
         self.assertEqual((season.phase, season.week > 0), (None, True))
         self.assertEqual(Reference().estimate("season-3-end", 700).day, date(2027, 2, 3))
 
@@ -135,6 +136,11 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.db.state_dates(), [])
         self.assertIn("no estimate", await self._setup(state=100))
         self.assertIn("State: not set", await self._setup(state=0))
+
+    async def test_a_season_without_advice_says_so(self) -> None:
+        text = await self._setup(state=700)
+        self.assertIn("Dinosaur Origin: about week 6", text)
+        self.assertIn("no advice for it yet", text)
 
     async def test_a_real_date_is_compared_and_shared(self) -> None:
         await self._setup(state=800)

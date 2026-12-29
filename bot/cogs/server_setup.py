@@ -96,7 +96,10 @@ def describe_settings(
     state = settings.get("state")
     season_line = f"• State: {state}\n" if state else "• State: not set\n"
     if season is not None:
-        season_line += f"• Season: {season.describe()}. `/report roadmap` gives advice for it."
+        season_line += f"• Season: {season.describe()}. " + (
+            "`/report roadmap` gives advice for it." if playbook.has_advice(season)
+            else "`/report roadmap` has no advice for it yet."
+        )
         if season.origin == "estimated":
             season_line += (
                 f" The start ({season.starts.isoformat()}) is estimated from your state's number, "
