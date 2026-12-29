@@ -33,10 +33,10 @@ class EstimateTests(unittest.TestCase):
     def test_starting_assumptions(self) -> None:
         r = Reference()
         self.assertEqual((TODAY - r.estimate(OPENED, 800).day).days, 135)
-        self.assertEqual((TODAY - r.estimate(OPENED, 700).day).days, 220)
-        self.assertEqual(r.estimate(OPENED, 750).day, date(2026, 7, 5))
+        self.assertEqual((TODAY - r.estimate(OPENED, 700).day).days, 290)
+        self.assertEqual(r.estimate(OPENED, 750).day, date(2026, 5, 30))
         self.assertEqual(r.estimate(S, 800).day, date(2026, 12, 28))
-        self.assertEqual(r.estimate(S, 812).day, date(2027, 1, 7))
+        self.assertEqual(r.estimate(S, 812).day, date(2027, 1, 16))
         self.assertGreater(r.estimate(S, 700).margin, r.estimate(S, 800).margin)
 
     def test_no_guess_far_from_known_states(self) -> None:
@@ -48,7 +48,7 @@ class EstimateTests(unittest.TestCase):
     def test_season_phase_from_the_state(self) -> None:
         r = Reference()
         self.assertEqual(r.season(800, TODAY).phase, "opening")
-        self.assertEqual(r.season(812, TODAY).phase, "pre-season")
+        self.assertEqual(r.season(808, TODAY).phase, "pre-season")
         season = r.season(700, TODAY)
         self.assertEqual((season.phase, season.origin), (None, "estimated"))
         self.assertIn("probably over", season.describe())
@@ -58,7 +58,7 @@ class EstimateTests(unittest.TestCase):
         known = r.known[(S, 800)]
         self.assertEqual((known.status, known.off), ("reported", 7))
         self.assertEqual(r.season(800, TODAY).origin, "reported")
-        self.assertEqual(r.estimate(S, 812).day, date(2027, 1, 14))
+        self.assertEqual(r.estimate(S, 812).day, date(2027, 1, 23))
 
     def test_a_far_off_date_waits_for_a_second_server(self) -> None:
         wrong = row(810, "2027-06-01")
@@ -77,10 +77,10 @@ class EstimateTests(unittest.TestCase):
         self.assertEqual(r.known[(S, 800)].day, date(2026, 12, 30))
 
     def test_more_dates_narrow_the_margin(self) -> None:
-        r = Reference([row(s, (date(2026, 12, 28) + timedelta(days=round((s - 800) * .85))).isoformat())
+        r = Reference([row(s, (date(2026, 12, 28) + timedelta(days=round((s - 800) * 1.55))).isoformat())
                        for s in (796, 800, 804, 808)])
         self.assertEqual(r.estimate(S, 802).margin, states.MIN_MARGIN)
-        self.assertLessEqual(abs((r.estimate(S, 802).day - date(2026, 12, 30)).days), 1)
+        self.assertLessEqual(abs((r.estimate(S, 802).day - date(2026, 12, 31)).days), 1)
 
     def test_opening_dates_change_the_pace(self) -> None:
         r = Reference([row(900, "2026-10-05", OPERATOR, OPENED)])
@@ -149,8 +149,8 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_operator_commands(self) -> None:
         what = SimpleNamespace(value=OPENED, name="State opened")
-        self.assertIn("1 day later", await self._ops(Ops.state_date, 750, what, "2026-07-06"))
-        self.assertIn("750: 2026-07-06, confirmed", await self._ops(Ops.states_list))
+        self.assertIn("1 day later", await self._ops(Ops.state_date, 750, what, "2026-05-31"))
+        self.assertIn("750: 2026-05-31, confirmed", await self._ops(Ops.states_list))
         self.assertIn("State 812", await self._ops(Ops.states_list, 812))
         self.assertIn("must be a date", await self._ops(Ops.state_date, 750, what, "soon"))
         self.assertIn("Removed", await self._ops(Ops.state_date, 750, what))

@@ -1,7 +1,7 @@
 {
   "note": "Starting assumptions, all approximate. Real dates go in the StateDate table (/setup and /ops state-date), which replace these state by state.",
   "opened": [
-    {"state": 700, "day": "2026-05-23", "source": "Operator, 2026-12-29: opened about 220 days ago"},
+    {"state": 700, "day": "2026-03-14", "source": "Operator, 2026-12-29: 290 days old"},
     {"state": 800, "day": "2026-08-16", "source": "Operator, 2026-12-29: opened 135 days ago"}
   ],
   "everfrost": [
