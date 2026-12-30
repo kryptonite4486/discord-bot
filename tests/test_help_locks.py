@@ -28,6 +28,7 @@ ALLIANCE_ONLY = {
 }
 COMMAND_ONLY = {
     "report roadmap", "detailed help", "detailed import", "detailed player", "detailed top",
+    "detailed leaderboard",
     "detailed growth", "detailed trend", "detailed alliances", "detailed rename",
 }
 
