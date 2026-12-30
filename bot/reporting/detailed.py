@@ -323,20 +323,28 @@ def player_text(name: str, rows: list[Row], everyone: list[Row], alliances: list
 
 # ----------------------------------------------------------- leaderboard
 
-# Troops are lost and rebuilt, so the total leaves them out (see permanent()).
+# Troops are lost and rebuilt, so permanent power leaves them out (see permanent()).
 LEADERBOARD = {
-    "total": "Total Permanent Power",
+    "permanent": "Permanent Power",
+    "total": "Total Power",
     "structure": "Structure Power",
     "tech": "Tech Power",
     "hero": "Hero Power",
     "mod_vehicle": "Vehicle Power",
+    "troop": "Troop Power",
 }
+LEADERBOARD_NOTE = (
+    "Total Power = Structure + Tech + Hero + Vehicle + Troop.  "
+    "Permanent Power = the same without Troop, because troops can be lost and rebuilt."
+)
 RANKS_PER_IMAGE = 50
 
 
 def leaderboard_ranking(rows: Iterable[Row]) -> dict[str, list[Row]]:
     """Column -> every player, highest first. Each column has its own order."""
-    players = [{**r, "total": permanent(r)} for r in rows]
+    players = [
+        {**r, "permanent": permanent(r), "total": sum(r[p] for p in PARTS)} for r in rows
+    ]
     return {
         key: sorted(players, key=lambda r: (-r[key], r["player"].casefold(), r["tag"]))
         for key in LEADERBOARD
@@ -358,7 +366,8 @@ def _leaderboard_image(
 ) -> bytes:
     # In inches, from the top left.
     column, row_height, top = 3.4, 0.27, 1.3
-    width, height = column * len(LEADERBOARD) + 0.2, top + (end - start) * row_height + 0.15
+    bottom = top + (end - start) * row_height + 0.15  # of the columns; the note is below
+    width, height = column * len(LEADERBOARD) + 0.2, bottom + 0.4
     fig = plt.figure(figsize=(width, height))
     ax = fig.add_axes((0, 0, 1, 1))
     ax.set_xlim(0, width)
@@ -376,13 +385,13 @@ def _leaderboard_image(
 
     count = len(ranking["total"])
     text(0.25, 0.36, title, 19, weight="bold")
-    text(0.25, 0.7, f"Week {week}  ·  ranks {start + 1:,}–{end:,} of {count:,}  ·  "
-         "Total Permanent = Structure + Tech + Hero + Vehicle (no Troop Power)", 11, color=INK_2)
+    text(0.25, 0.7, f"Week {week}  ·  ranks {start + 1:,}–{end:,} of {count:,}", 11, color=INK_2)
+    text(0.25, bottom + 0.17, LEADERBOARD_NOTE, 12, color=INK_2)
     for i, (key, label) in enumerate(LEADERBOARD.items()):
         x = 0.1 + i * column
-        color = COLORS[0] if key == "total" else INK
-        if key == "total":
-            ax.add_patch(Rectangle((x, 0.92), column - 0.08, height - 0.97, color="#eef5fd", lw=0))
+        color = COLORS[0] if key == "permanent" else INK
+        if key == "permanent":
+            ax.add_patch(Rectangle((x, 0.92), column - 0.08, bottom - 0.97, color="#eef5fd", lw=0))
         text(x + 0.1, 1.1, label, 12, weight="bold", color=color)
         ax.plot([x + 0.05, x + column - 0.13], [top - 0.04] * 2, color=color, linewidth=1.5)
         for j, r in enumerate(ranking[key][start:end]):

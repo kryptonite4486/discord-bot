@@ -524,7 +524,7 @@ class LeaderboardTests(DbCase):
             side_effect=lambda title, week, ranking, start, end, tags: f"{start + 1}-{end}".encode(),
         )
 
-    def test_columns_rank_separately_without_troops(self) -> None:
+    def test_columns_rank_separately(self) -> None:
         def row(name, structure, tech, troop, hero, vehicle):
             return {"week": WEEK2, "tag": "BNG", "player": name, "structure": structure, "tech": tech,
                     "troop": troop, "hero": hero, "mod_vehicle": vehicle}
@@ -532,10 +532,13 @@ class LeaderboardTests(DbCase):
         ranking = reports.leaderboard_ranking([
             row("Troops", 1, 1, 999, 1, 1), row("Builder", 9, 2, 0, 2, 2), row("Hero", 3, 3, 0, 8, 2),
         ])
-        self.assertEqual(list(ranking), ["total", "structure", "tech", "hero", "mod_vehicle"])
+        self.assertEqual(list(ranking), ["permanent", "total", "structure", "tech", "hero", "mod_vehicle", "troop"])
         order = {k: [r["player"] for r in v] for k, v in ranking.items()}
-        self.assertEqual(order["total"], ["Hero", "Builder", "Troops"])
-        self.assertEqual([r["total"] for r in ranking["total"]], [16, 15, 4])
+        self.assertEqual(order["permanent"], ["Hero", "Builder", "Troops"])
+        self.assertEqual([r["permanent"] for r in ranking["permanent"]], [16, 15, 4])
+        self.assertEqual(order["total"], ["Troops", "Hero", "Builder"])  # troops count here
+        self.assertEqual([r["total"] for r in ranking["total"]], [1003, 16, 15])
+        self.assertEqual(order["troop"], ["Troops", "Builder", "Hero"])
         self.assertEqual(order["structure"], ["Builder", "Hero", "Troops"])
         self.assertEqual(order["mod_vehicle"], ["Builder", "Hero", "Troops"])  # a tie goes by name
 
