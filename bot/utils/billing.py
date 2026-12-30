@@ -31,7 +31,7 @@ import logging
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Iterable
+from typing import Any, Awaitable, Callable, Iterable
 
 from bot.utils.skus import tier_for_sku
 
@@ -39,6 +39,7 @@ log = logging.getLogger(__name__)
 
 TS = "%Y-%m-%d %H:%M:%S"
 PAID_GRACE_DAYS = 7
+TEST_REASON = "Discord test entitlement"
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,20 @@ class DiscordEntitlement:
         )
 
 
+@dataclass(frozen=True)
+class BillingChange:
+    """What happened to a server's subscription, for the operator's notification.
+    End dates are the row's: they include the grace period."""
+
+    outcome: str  # 'added', 'updated' or 'revoked'
+    guild_id: str
+    tier: str
+    ends_at: str | None
+    test: bool = False
+    previous_tier: str | None = None
+    previous_ends_at: str | None = None
+
+
 def _fmt(when: datetime) -> str:
     if when.tzinfo is not None:
         when = when.astimezone(timezone.utc)
@@ -82,7 +97,7 @@ def row_values(ent: DiscordEntitlement, now: datetime, grace_days: int = PAID_GR
     starts_at = _fmt(ent.starts_at or now)
     if ent.ends_at is None:
         ends_at = None
-        reason = "Discord test entitlement" if ent.test else "Discord subscription"
+        reason = TEST_REASON if ent.test else "Discord subscription"
     else:
         ends_at = _fmt(ent.ends_at + timedelta(days=grace_days))
         reason = (
@@ -95,10 +110,14 @@ def row_values(ent: DiscordEntitlement, now: datetime, grace_days: int = PAID_GR
 class Billing:
     """Applies Discord entitlements to the database and clears the tier cache."""
 
-    def __init__(self, db, tiers, *, grace_days: int = PAID_GRACE_DAYS) -> None:
+    def __init__(
+        self, db, tiers, *, grace_days: int = PAID_GRACE_DAYS,
+        on_change: Callable[[BillingChange], Awaitable[None]] | None = None,
+    ) -> None:
         self.db = db
         self.tiers = tiers
         self.grace_days = grace_days
+        self.on_change = on_change
 
     async def apply(self, ent: DiscordEntitlement, now: datetime | None = None) -> str:
         """Record one entitlement event. Returns 'added', 'updated',
@@ -112,6 +131,7 @@ class Billing:
                      ent.id, ent.sku_id, ent.guild_id)
             return "ignored"
         tier, starts_at, ends_at, reason = values
+        before = await self.db.discord_entitlement(str(ent.id))
         outcome, row_id = await self.db.sync_discord_entitlement(
             str(ent.id), str(ent.guild_id), tier,
             starts_at=starts_at, ends_at=ends_at, reason=reason,
@@ -120,6 +140,12 @@ class Billing:
             self.tiers.invalidate(str(ent.guild_id))
             log.warning("Discord entitlement %s %s: guild %s %s until %s (#%d)",
                         ent.id, outcome, ent.guild_id, tier, ends_at or "no end", row_id)
+            # An update to a refunded or operator-revoked row gives nothing back.
+            if self.on_change and not (before and before["RevokedAt"]):
+                await self.on_change(BillingChange(
+                    outcome, str(ent.guild_id), tier, ends_at, ent.test,
+                    before["Tier"] if before else None, before["EndsAt"] if before else None,
+                ))
         return outcome
 
     async def remove(self, entitlement_id: int, now: datetime | None = None, *,
@@ -132,6 +158,11 @@ class Billing:
         self.tiers.invalidate(row["GuildId"])
         log.warning("Discord entitlement %s revoked: guild %s lost %s (#%d)",
                     entitlement_id, row["GuildId"], row["Tier"], row["Id"])
+        if self.on_change:
+            await self.on_change(BillingChange(
+                "revoked", row["GuildId"], row["Tier"], row["EndsAt"],
+                row["Reason"] == TEST_REASON,
+            ))
         return "revoked"
 
     async def reconcile(

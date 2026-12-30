@@ -9,6 +9,7 @@ import discord
 from discord.ext import commands
 
 from bot.utils.billing import Billing, DiscordEntitlement
+from bot.utils.ops_channel import announce_billing_change
 from bot.utils.report_channel import ReportChannelUnavailable, send_notice
 from bot.utils.skus import tier_for_sku
 from bot.utils.tiers import TIERS
@@ -27,7 +28,11 @@ def thanks_message(tier: str) -> str:
 class BillingEvents(commands.Cog):
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
-        self.billing = Billing(bot.db, bot.tiers)
+        # Covers live events and the catch-up on connect.
+        self.billing = Billing(bot.db, bot.tiers, on_change=self._announce)
+
+    async def _announce(self, change) -> None:
+        await announce_billing_change(self.bot, change)
 
     async def _event(self, entitlement: discord.Entitlement) -> str:
         try:

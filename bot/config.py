@@ -142,6 +142,9 @@ class Settings:
     # OCR model. Off: the standard summary (bot/roadmap/writer.py).
     roadmap_llm_enabled: bool = False
     roadmap_llm_model: str = ""
+    # Channel in the control server for installs, removals and subscriptions
+    # (bot/utils/ops_channel.py). None: operators get them as DMs.
+    ops_channel_id: int | None = None
     # "production", or e.g. "testing" for the second Discord application.
     bot_instance: str = PRODUCTION_INSTANCE
 
@@ -229,6 +232,7 @@ class Settings:
             ),
             roadmap_llm_enabled=_env_bool("ROADMAP_LLM_ENABLED", False),
             roadmap_llm_model=os.getenv("ROADMAP_LLM_MODEL", "").strip(),
+            ops_channel_id=_optional_int("OPS_CHANNEL_ID"),
             bot_instance=instance,
         )
 

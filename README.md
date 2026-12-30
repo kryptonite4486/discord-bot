@@ -91,6 +91,13 @@ The ping URL is a secret: anyone with it can keep your check green. The bot neve
 
 Each problem alerts once and sends one "recovered" message. Messages of the same kind are at least 30 minutes apart, so a flapping server can't spam: if it fails again within 30 minutes of the last message, the incident is recorded quietly and the alert goes out when the 30 minutes are up, only if it's still failing. A DM that can't be delivered isn't retried; `/ops health` still shows the incident.
 
+**Ops channel.** Set `OPS_CHANNEL_ID` to a private channel in the `CONTROL_GUILD_ID` server and the bot posts there when:
+
+- a server adds the bot, adds it back or removes it (name, size, plan including a free trial, and how many servers the bot is now in);
+- a server subscribes, or its subscription ends, is refunded, resumes or changes plan. Test entitlements are labelled.
+
+If it's empty, isn't in the control server, or can't be posted in, `BOT_OWNER_IDS` get the message as a DM. Changes made while the bot was offline are reported when it reconnects: `KnownGuild (GuildId, Name, JoinedAt, RemovedAt)` holds the servers it's in, and Discord's entitlement list covers subscriptions. The first start only records the current servers. Discord sends nothing when a subscription renews or someone cancels, so a cancellation shows up when the paid month ends. The code is in `bot/cogs/installs.py` and `bot/utils/ops_channel.py`.
+
 **`/ops health`** (operator only, in the control server) shows uptime, Discord latency, the OCR server's status and last error, the last daily backup and offsite copy, the heartbeat's last ping, and open incidents.
 
 ## Local run (without Docker)
