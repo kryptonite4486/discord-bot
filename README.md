@@ -348,10 +348,10 @@ Everything else is free. **Limits are only enforced when `TIERS_ENFORCED=true`**
 ### Planner
 | Command | Description |
 |---------|-------------|
-| `/planner` | Post a button linking the [territory planner](https://lastz-territory-planner.pages.dev) web app |
-| `/planner plan:<link>` | Repost a plan from the planner's **Share link** button so the channel can open it |
+| `/planner` | Post buttons linking the [territory planner](https://lastz-territory-planner.pages.dev) and [SvS planner](https://lastz-territory-planner.pages.dev/svs) web apps |
+| `/planner plan:<link>` | Repost a plan from either planner's **Share link** button so the channel can open it |
 
-The planner is a separate static site (repo `territory-planner`, hosted on Cloudflare Pages); the bot only links to it. Plans live in the link itself, so the bot stores nothing. `plan` only accepts links on the planner's own address. Override the address with `PLANNER_URL`.
+Both planners are pages of a separate static site (repo `territory-planner`, hosted on Cloudflare Pages); the bot only links to them. Plans live in the link itself, so the bot stores nothing. `plan` only accepts links on the planner's own address. Override the address with `PLANNER_URL`; the SvS planner is always `/svs` under it.
 
 ### Trivia
 | Command | Description |
