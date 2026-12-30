@@ -10,7 +10,15 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib import font_manager  # noqa: E402
 from matplotlib.transforms import offset_copy  # noqa: E402
+
+# Player names can be Chinese, Japanese or Korean, which the default font can't
+# draw. Each character uses the first font that has it. Only installed fonts are
+# listed: matplotlib logs a warning per text for the others.
+_CJK_FONTS = ("Noto Sans CJK JP",)
+_installed = {f.name for f in font_manager.fontManager.ttflist}
+plt.rcParams["font.family"] = ["DejaVu Sans", *(f for f in _CJK_FONTS if f in _installed)]
 
 WATERMARK_TEXT = "LastZ Assistant · Free — /premium to remove"
 
