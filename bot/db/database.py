@@ -71,6 +71,16 @@ CREATE TABLE IF NOT EXISTS PendingPurge (
     RemovedAt TEXT NOT NULL
 );
 
+-- Servers the bot is in, to notice joins and removals it was offline for
+-- (bot/cogs/installs.py). RemovedAt is set once it's removed; the row goes
+-- when the server's data is purged.
+CREATE TABLE IF NOT EXISTS KnownGuild (
+    GuildId   TEXT PRIMARY KEY,
+    Name      TEXT NOT NULL DEFAULT '',
+    JoinedAt  TEXT NOT NULL,
+    RemovedAt TEXT
+);
+
 -- Paid subscriptions, gifts and trials per server (docs/monetization-plan.md
 -- section 5). Active: not revoked, started, and EndsAt empty or in the future.
 CREATE TABLE IF NOT EXISTS GuildEntitlement (
@@ -2275,9 +2285,57 @@ class Database:
             UNION SELECT GuildId FROM PlayerAlias UNION SELECT GuildId FROM NameSuggestion
             UNION SELECT GuildId FROM NameBackfill
             UNION SELECT GuildId FROM AllianceCapture
+            UNION SELECT GuildId FROM KnownGuild
             """
         ) as cursor:
             return {str(r["GuildId"]) for r in await cursor.fetchall()}
+
+    async def known_guilds(self) -> dict[str, str]:
+        """{server ID: last seen name} for servers the bot is recorded as in."""
+        async with self.conn.execute(
+            "SELECT GuildId, Name FROM KnownGuild WHERE RemovedAt IS NULL ORDER BY JoinedAt, GuildId"
+        ) as cursor:
+            return {r["GuildId"]: r["Name"] for r in await cursor.fetchall()}
+
+    async def known_guild_name(self, guild_id: str) -> str | None:
+        async with self.conn.execute(
+            "SELECT Name FROM KnownGuild WHERE GuildId = ?", (guild_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+        return (row["Name"] or None) if row else None
+
+    async def record_guild_join(self, guild_id: str, name: str, at: str) -> str:
+        """Record that the bot is in a server: 'new', 'returned' (it had been
+        removed) or 'known'. An empty name (server unavailable) keeps the old one."""
+        async with self._write_lock:
+            async with self.conn.execute(
+                "SELECT RemovedAt FROM KnownGuild WHERE GuildId = ?", (guild_id,)
+            ) as cursor:
+                row = await cursor.fetchone()
+            await self.conn.execute(
+                """
+                INSERT INTO KnownGuild (GuildId, Name, JoinedAt) VALUES (:guild, :name, :at)
+                ON CONFLICT(GuildId) DO UPDATE SET
+                    Name = CASE WHEN :name = '' THEN Name ELSE :name END,
+                    JoinedAt = CASE WHEN RemovedAt IS NULL THEN JoinedAt ELSE :at END,
+                    RemovedAt = NULL
+                """,
+                {"guild": guild_id, "name": name, "at": at},
+            )
+            await self.conn.commit()
+        if row is None:
+            return "new"
+        return "known" if row["RemovedAt"] is None else "returned"
+
+    async def record_guild_leave(self, guild_id: str, at: str) -> bool:
+        """Record that the bot was removed; False if it wasn't recorded as in."""
+        async with self._write_lock:
+            cursor = await self.conn.execute(
+                "UPDATE KnownGuild SET RemovedAt = ? WHERE GuildId = ? AND RemovedAt IS NULL",
+                (at, guild_id),
+            )
+            await self.conn.commit()
+        return cursor.rowcount > 0
 
     async def schedule_purge(self, guild_id: str, removed_at: str) -> bool:
         """Record that the bot was removed; False if already recorded.
@@ -2358,6 +2416,7 @@ class Database:
                 "PlayerDetail",
                 "DetailedAlias",
                 "StateDate",
+                "KnownGuild",
             ):
                 await self.conn.execute(
                     f"DELETE FROM {table} WHERE GuildId = ?", (guild_id,)
@@ -2616,6 +2675,15 @@ class Database:
             await self._audit(None, "discord_revoke", row["GuildId"], f"#{row['Id']}: {reason}")
             await self.conn.commit()
         return dict(row)
+
+    async def discord_entitlement(self, external_id: str) -> dict[str, Any] | None:
+        """The Source='discord' row for a Discord entitlement ID, revoked or not."""
+        async with self.conn.execute(
+            "SELECT * FROM GuildEntitlement WHERE Source = 'discord' AND ExternalId = ?",
+            (external_id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return dict(row) if row else None
 
     async def unrevoked_discord_entitlements(self) -> list[dict[str, Any]]:
         """Source='discord' rows not revoked, ended or not (for reconciling)."""

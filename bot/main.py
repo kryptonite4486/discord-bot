@@ -32,6 +32,7 @@ COGS = (
     "bot.cogs.health",
     "bot.cogs.help_cmd",
     "bot.cogs.ingest",
+    "bot.cogs.installs",
     "bot.cogs.ops",
     "bot.cogs.planner",
     "bot.cogs.premium",

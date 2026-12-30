@@ -53,6 +53,10 @@ class _Case(unittest.IsolatedAsyncioTestCase):
         await self.db.connect()
         self.tiers = Tiers(self.db, enforced=True)
         self.billing = Billing(self.db, self.tiers)
+        # The operator's notification has its own tests (test_ops_channel.py).
+        announce = patch("bot.cogs.billing.announce_billing_change", new=AsyncMock())
+        announce.start()
+        self.addCleanup(announce.stop)
 
     async def asyncTearDown(self) -> None:
         await self.db.close()
