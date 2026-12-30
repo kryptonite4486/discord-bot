@@ -59,7 +59,7 @@ Reports (only you see them until you press Share, unless /setup says public)
   /report roadmap   One player's growth plan: gaps, what to do now, targets
                     (private until you share it; uses /detailed data)
 
-Detailed player stats (power breakdowns of players and whole alliances)
+Detailed player stats (players and whole alliances; private until you share)
   /detailed help       How to upload one player or an alliance; the reports
   /detailed import     Read Details screenshots: a .zip or one picture
   /detailed player     One player's power by week, growth and rank
