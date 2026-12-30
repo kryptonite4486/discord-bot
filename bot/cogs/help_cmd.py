@@ -80,8 +80,8 @@ Report scope (same server only — never cross-server)
   Charts are omitted when more than one channel is included.
 
 Planner
-  /planner          Link the territory planner web app
-  /planner plan:    Share a plan (paste a link from its Share link button)
+  /planner          Link the territory and SvS planner web apps
+  /planner plan:    Share a plan (paste a link from either planner's Share link button)
 
 Trivia (multiple choice; answer with the buttons)
   /trivia start     Start a match in this channel

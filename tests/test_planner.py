@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 
 import discord  # noqa: E402
 
-from bot.cogs.planner import Planner, parse_share_link  # noqa: E402
+from bot.cogs.planner import Planner, is_svs_link, parse_share_link  # noqa: E402
 from bot.config import DEFAULT_PLANNER_URL, DEFAULT_SUPPORT_URL, Settings  # noqa: E402
 
 BASE = "https://lastz-territory-planner.pages.dev"
@@ -25,6 +25,16 @@ class ParseShareLinkTests(unittest.TestCase):
     def test_accepts_share_link(self) -> None:
         link = f"{BASE}/#plan=XY5B_-abc123"
         self.assertEqual(parse_share_link(link, BASE), link)
+
+    def test_accepts_svs_share_link(self) -> None:
+        for path in ("/svs", "/svs.html"):
+            link = f"{BASE}{path}#plan=XY5B_-abc123"
+            self.assertEqual(parse_share_link(link, BASE), link)
+            self.assertTrue(is_svs_link(link))
+
+    def test_other_paths_are_not_svs(self) -> None:
+        for path in ("", "/", "/index.html", "/svsx"):
+            self.assertFalse(is_svs_link(f"{BASE}{path}#plan=abc"))
 
     def test_strips_whitespace_and_angle_brackets(self) -> None:
         link = f"{BASE}/#plan=abc"
@@ -69,9 +79,11 @@ class PlannerCommandTests(unittest.IsolatedAsyncioTestCase):
             return []
         return [item.url for item in view.children]
 
-    async def test_no_plan_posts_planner_button_publicly(self) -> None:
+    async def test_no_plan_posts_both_planner_buttons_publicly(self) -> None:
         args, kwargs = await self._run(None)
-        self.assertEqual(self._button_urls(kwargs), [BASE])
+        self.assertEqual(self._button_urls(kwargs), [BASE, f"{BASE}/svs"])
+        self.assertIn("Territory Planner", args[0])
+        self.assertIn("SvS Planner", args[0])
         self.assertFalse(kwargs.get("ephemeral", False))
 
     async def test_short_plan_gets_a_button(self) -> None:
@@ -79,6 +91,21 @@ class PlannerCommandTests(unittest.IsolatedAsyncioTestCase):
         args, kwargs = await self._run(link)
         self.assertEqual(self._button_urls(kwargs), [link])
         self.assertNotIn(link, args[0])
+        self.assertIn("shared a territory plan.", args[0])
+
+    async def test_svs_plan_is_named_as_one(self) -> None:
+        for path in ("/svs", "/svs.html"):
+            link = f"{BASE}{path}#plan=" + "a" * 300
+            args, kwargs = await self._run(link)
+            self.assertEqual(self._button_urls(kwargs), [link])
+            self.assertIn("shared an SvS plan.", args[0])
+
+    async def test_long_svs_plan_falls_back_to_masked_link(self) -> None:
+        # A 12-section plan's link is ~700 chars.
+        link = f"{BASE}/svs#plan=" + "a" * 660
+        args, kwargs = await self._run(link)
+        self.assertIs(kwargs["view"], discord.utils.MISSING)
+        self.assertIn(f"shared an SvS plan. [Open shared plan]({link})", args[0])
 
     async def test_long_plan_falls_back_to_masked_link(self) -> None:
         # A fully planned map is ~850 chars, over Discord's 512-char button limit.
@@ -92,6 +119,8 @@ class PlannerCommandTests(unittest.IsolatedAsyncioTestCase):
         args, kwargs = await self._run("https://evil.example/#plan=abc")
         self.assertTrue(kwargs["ephemeral"])
         self.assertIn("isn't a planner share link", args[0])
+        self.assertIn(f"{BASE}/#plan=", args[0])
+        self.assertIn(f"{BASE}/svs#plan=", args[0])
 
 
 class PlannerUrlSettingTests(unittest.TestCase):
