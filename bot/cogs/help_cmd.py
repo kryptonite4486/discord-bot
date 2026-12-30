@@ -64,7 +64,7 @@ Detailed player stats (players and whole alliances; private until you share)
   /detailed import     Read Details screenshots: a .zip or one picture
   /detailed player     One player's power by week, growth and rank
   /detailed top        Top players in one category
-  /detailed leaderboard  Players ranked by permanent power and its parts
+  /detailed leaderboard  Players ranked by permanent and total power, and each part
   /detailed growth     Who gained the most
   /detailed trend      One category over time
   /detailed alliances  Alliances side by side

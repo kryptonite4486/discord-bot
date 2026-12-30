@@ -96,7 +96,7 @@ members with Manage Server have a higher one.
 **Reports**
 • `/detailed player`: one player's power by week, growth and rank
 • `/detailed top`: top players in one category
-• `/detailed leaderboard`: players ranked by permanent power and its four parts
+• `/detailed leaderboard`: players ranked by permanent power, total power and each of the five parts
 • `/detailed growth`: who gained the most (needs two weeks of data)
 • `/detailed trend`: one category over time, by alliance or for one alliance's members
 • `/detailed alliances`: alliances side by side, with the best in each category
@@ -847,7 +847,7 @@ class Detailed(commands.Cog):
 
     @detailed.command(
         name="leaderboard",
-        description="Players ranked by permanent power, Structure, Tech, Hero and Vehicle",
+        description="Players ranked by permanent and total power, Structure, Tech, Hero, Vehicle and Troop",
     )
     @app_commands.describe(
         alliance="Alliance tag (default: all captured alliances)",
@@ -884,7 +884,7 @@ class Detailed(commands.Cog):
             f"**Leaderboard, {where}**, week {week_start}: {size} {len(rows):,} players{alliances}"
         )
         if count < len(rows):
-            content += "\nEach column has its own top players, so not everyone is in all five."
+            content += "\nEach column has its own top players, so not everyone is in all seven."
         title = f"Leaderboard: {tag or 'all alliances'}"
 
         def draw(start: int, end: int) -> list[bytes]:
