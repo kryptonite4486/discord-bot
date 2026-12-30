@@ -643,6 +643,32 @@ class Reports(commands.Cog):
         headline = "" if rs.show_channel else formatters.player_headline(name, rows)
         await self._send_text(interaction, text, private=private, file=file, headline=headline)
 
+    @report_player.autocomplete("name")
+    async def _player_choices(
+        self, interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        """Players the report can show: in the channels filled in so far (else
+        the whole server), within the plan's history window."""
+        guild_id = str(interaction.guild_id)
+        tiers = getattr(self.bot, "tiers", None)
+        if tiers is not None and not (await tiers.check_feature(guild_id, "advanced_reports"))[0]:
+            return []
+        filled = interaction.namespace
+        picks = [c for c in (filled.channel, filled.channel2, filled.channel3) if c is not None]
+        names = await self.bot.db.list_players(
+            guild_id,
+            channel_ids=[str(c.id) for c in picks] or None,
+            min_week=(await self._history_window(guild_id))[0],
+        )
+        wanted = current.strip().casefold()
+        # The report ignores case, so spellings differing only in case are one player.
+        found = {n.casefold(): n for n in names if wanted in n.casefold()}
+        ordered = sorted(found, key=lambda key: (not key.startswith(wanted), key))
+        return [
+            app_commands.Choice(name=found[key][:100], value=found[key][:100])
+            for key in ordered[:25]
+        ]
+
     @report.command(name="versus", description="Versus Points leaderboard for a week")
     @app_commands.describe(
         week="Week start YYYY-MM-DD / current / last",

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import discord  # noqa: E402
 from discord import app_commands  # noqa: E402
 
 from bot.cogs.reports import ReportScope, Reports  # noqa: E402
@@ -278,3 +279,45 @@ class ReportCommandTests(_DbCase):
                     self.assertEqual(text, await self.run_report(name, None, **kwargs))
                     self.assertNotIn("🔒", text)
             hidden.assert_not_called()
+
+
+class PlayerAutocompleteTests(_DbCase):
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.tiers = Tiers(self.db, enforced=True)
+        self.cog = Reports(SimpleNamespace(db=self.db, tiers=self.tiers))
+
+    async def names(self, current: str = "", **channels: int) -> list[str]:
+        filled = dict.fromkeys(("channel", "channel2", "channel3"))
+        filled.update({k: discord.Object(id=v) for k, v in channels.items()})
+        interaction = SimpleNamespace(guild_id="g1", namespace=SimpleNamespace(**filled))
+        return [c.value for c in await self.cog._player_choices(interaction, current)]
+
+    def test_registered(self) -> None:
+        self.assertTrue(Reports.report_player._params["name"].autocomplete)
+
+    async def test_nothing_without_the_plan(self) -> None:
+        self.assertEqual(await self.names(), [])
+
+    async def test_players_outside_the_history_window_are_left_out(self) -> None:
+        await self.grant("mid")
+        self.assertEqual(await self.names(), ["alice", "bob"])  # carol: 30 weeks ago
+        await self.grant("full")
+        self.tiers.invalidate()
+        self.assertEqual(await self.names(), ["alice", "bob", "carol"])
+
+    async def test_only_the_channels_filled_in(self) -> None:
+        await self.grant("full")
+        await self.db.upsert_metrics("g1", [(WEEKS[0], "dave", "Power", 1.0)], channel_id="11")
+        await self.db.upsert_metrics("g1", [(WEEKS[0], "erin", "Power", 1.0)], channel_id="12")
+        self.assertEqual(await self.names(channel=11), ["dave"])
+        self.assertEqual(await self.names(channel=11, channel3=12), ["dave", "erin"])
+
+    async def test_matching_order_case_and_limit(self) -> None:
+        await self.grant("full")
+        rows = [(WEEKS[0], n, "Power", 1.0) for n in ("Big Bob", "BOB", "Zed")]
+        rows += [(WEEKS[0], f"Extra {i:02}", "Power", 1.0) for i in range(30)]
+        await self.db.upsert_metrics("g1", rows, channel_id="c3")
+        found = await self.names(" bO")
+        self.assertEqual([n.casefold() for n in found], ["bob", "big bob"])
+        self.assertEqual(len(await self.names()), 25)
