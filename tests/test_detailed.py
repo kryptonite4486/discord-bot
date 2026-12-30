@@ -27,6 +27,7 @@ from PIL import Image  # noqa: E402
 
 from bot.cogs import detailed as cog  # noqa: E402
 from bot.cogs.ingest import Ingest  # noqa: E402
+from bot.cogs.reports import ShareReportView  # noqa: E402
 from bot.db import Database  # noqa: E402
 from bot.ocr import detailed as ocr  # noqa: E402
 from bot.ocr.pipeline import VisionOCR  # noqa: E402
@@ -650,6 +651,55 @@ class CommandTests(DbCase):
             if command.name != "help":
                 self.assertIn(f"`/detailed {command.name}`", text)
 
+    async def test_every_report_can_be_shared(self) -> None:
+        guild = str(GUILD)
+        await self.db.save_detailed(guild, WEEK1, _summary(), [_details("Ann"), _details("Bob", 2)])
+        await self.db.save_detailed(guild, WEEK2, _summary(), [_details("Ann", 2), _details("Bob", 3)])
+        # The chart of /detailed alliances needs two of them.
+        await self.db.save_detailed(guild, WEEK2, _summary("XYZ"), [_details("Cat"), _details("Dan")])
+        await self.db.set_report_visibility(guild, "public")  # it's for /report only
+
+        def interaction():
+            sent: list[dict] = []
+
+            async def send(content=None, **kwargs):
+                if "file" in kwargs:
+                    kwargs["file"] = (kwargs["file"].filename, kwargs["file"].fp.read())
+                sent.append({"content": content, **kwargs})
+                return SimpleNamespace(edit=AsyncMock())
+
+            return SimpleNamespace(
+                guild_id=GUILD, user=SimpleNamespace(id=OTHER, mention="<@8>"),
+                response=SimpleNamespace(defer=AsyncMock(), edit_message=AsyncMock()),
+                followup=SimpleNamespace(send=send),
+            ), sent
+
+        c = cog.Detailed(SimpleNamespace(db=self.db))
+        hero = SimpleNamespace(value="hero")
+        runs = {  # command: (arguments, has a chart)
+            "alliances": ((), True), "top": ((hero,), False), "trend": ((hero, None, 104), True),
+            "growth": ((hero, None, 104), False), "player": (("Ann", 104), True),
+        }
+        # A new report must be added here.
+        self.assertEqual(set(runs), {x.name for x in c.detailed.commands} - {"help", "import", "rename"})
+        for name, (args, chart) in runs.items():
+            with self.subTest(name):
+                inter, private = interaction()
+                await getattr(c, f"detailed_{name}").callback(c, inter, *args)
+                inter.response.defer.assert_awaited_once_with(ephemeral=True)
+                self.assertTrue(all(m["ephemeral"] for m in private))
+                self.assertEqual(["view" in m for m in private], [False] * (len(private) - 1) + [True])
+                view = private[-1]["view"]
+                self.assertIsNotNone(view.message)
+                click, posted = interaction()
+                await ShareReportView.share(view, click, view.children[0])
+                self.assertFalse(any(m.get("ephemeral") for m in posted))
+                self.assertTrue(posted[0]["content"].startswith("Shared by <@8>\n"))
+                posted[0]["content"] = posted[0]["content"].removeprefix("Shared by <@8>\n")
+                for key in ("content", "file"):
+                    self.assertEqual([m.get(key) for m in posted], [m.get(key) for m in private])
+                self.assertEqual(any("file" in m for m in posted), chart)
+
     async def test_import_then_reports(self) -> None:
         """The slash commands themselves, with a stand-in interaction."""
         buf = io.BytesIO()
@@ -666,7 +716,8 @@ class CommandTests(DbCase):
         sent: list[tuple[tuple, dict]] = []
 
         async def send(*args, **kwargs):
-            sent.append((args, kwargs))
+            # Reports pass their text as content=; the checks below read args[0].
+            sent.append((args or (kwargs.get("content"),), kwargs))
             return SimpleNamespace(edit=AsyncMock())
 
         inter = SimpleNamespace(

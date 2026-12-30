@@ -34,6 +34,7 @@ from discord.ext import commands
 
 from bot.cogs.ingest import MAX_ZIP_UPLOAD_BYTES, _is_image_attachment, _is_zip_attachment
 from bot.cogs.ops import NOT_OPERATOR_MESSAGE, is_operator
+from bot.cogs.reports import ShareReportView
 from bot.ocr.detailed import (
     AllianceSummary,
     DetailedReadError,
@@ -78,7 +79,7 @@ MAX_LISTED = 15
 HELP_TEXT = """\
 **Detailed player stats**
 Total power, its five parts (Structure, Tech, Troop, Hero, Mod Vehicle) and kills, read from \
-screenshots of a player's **Details** panel. Replies are normally visible only to you.
+screenshots of a player's **Details** panel. Only you see a report until you press **Share in this channel**.
 
 **Add data: `/detailed import`**
 • **One player:** upload the screenshot as `file` and set `alliance` to the player's alliance tag.
@@ -634,16 +635,22 @@ class Detailed(commands.Cog):
         headline: str = "",
         chart: io.BytesIO | None = None,
     ) -> None:
-        """Reports are private: they cover rival alliances."""
-        if headline:
-            await interaction.followup.send(headline[:2000], ephemeral=True)
+        """Reports are private, whatever /setup report_visibility says, with a
+        button under the last message to share the whole report."""
         # Backticks in a name would close the code block early.
-        for chunk in chunk_fenced_md(text.replace("```", "'''"), lang="md"):
-            await interaction.followup.send(chunk, ephemeral=True)
-        if chart is not None:
-            await interaction.followup.send(
-                file=discord.File(chart, filename="detailed.png"), ephemeral=True
-            )
+        chunks = chunk_fenced_md(text.replace("```", "'''"), lang="md")
+        if headline:
+            chunks.insert(0, headline[:2000])
+        files = [("detailed.png", chart.getvalue())] if chart is not None else []
+        messages: list[dict[str, Any]] = [
+            {"content": c, "allowed_mentions": discord.AllowedMentions.none()} for c in chunks
+        ]
+        messages += [{"file": discord.File(io.BytesIO(d), filename=n)} for n, d in files]
+        view = ShareReportView(chunks, files)
+        messages[-1]["view"] = view
+        for message in messages:
+            sent = await interaction.followup.send(**message, ephemeral=True, wait=True)
+        view.message = sent
 
     async def _tag(self, guild_id: str, text: str | None) -> str | None:
         """The stored spelling of an alliance tag the user typed."""
