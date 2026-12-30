@@ -19,7 +19,10 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from matplotlib.patches import Rectangle
+
 from bot.reporting.charts import _fig_to_png, plt
+from bot.roadmap.rules import permanent
 from bot.utils.parsing import format_value
 
 Row = dict[str, Any]
@@ -316,6 +319,91 @@ def player_text(name: str, rows: list[Row], everyone: list[Row], alliances: list
         "",
         "In state = among all captured players.",
     ])
+
+
+# ----------------------------------------------------------- leaderboard
+
+# Troops are lost and rebuilt, so the total leaves them out (see permanent()).
+LEADERBOARD = {
+    "total": "Total Permanent Power",
+    "structure": "Structure Power",
+    "tech": "Tech Power",
+    "hero": "Hero Power",
+    "mod_vehicle": "Vehicle Power",
+}
+RANKS_PER_IMAGE = 50
+
+
+def leaderboard_ranking(rows: Iterable[Row]) -> dict[str, list[Row]]:
+    """Column -> every player, highest first. Each column has its own order."""
+    players = [{**r, "total": permanent(r)} for r in rows]
+    return {
+        key: sorted(players, key=lambda r: (-r[key], r["player"].casefold(), r["tag"]))
+        for key in LEADERBOARD
+    }
+
+
+def leaderboard_images(
+    title: str, week: str, ranking: Mapping[str, list[Row]], start: int, end: int, *, tags: bool
+) -> list[bytes]:
+    """Ranks ``start``+1 to ``end`` as pictures of RANKS_PER_IMAGE each."""
+    return [
+        _leaderboard_image(title, week, ranking, i, min(i + RANKS_PER_IMAGE, end), tags)
+        for i in range(start, end, RANKS_PER_IMAGE)
+    ]
+
+
+def _leaderboard_image(
+    title: str, week: str, ranking: Mapping[str, list[Row]], start: int, end: int, tags: bool
+) -> bytes:
+    # In inches, from the top left.
+    column, row_height, top = 3.4, 0.27, 1.3
+    width, height = column * len(LEADERBOARD) + 0.2, top + (end - start) * row_height + 0.15
+    fig = plt.figure(figsize=(width, height))
+    ax = fig.add_axes((0, 0, 1, 1))
+    ax.set_xlim(0, width)
+    ax.set_ylim(height, 0)
+    ax.axis("off")
+    renderer = fig.canvas.get_renderer()
+
+    def text(x: float, y: float, value: str, size: float, **kwargs: Any) -> Any:
+        # Names are player input: a "$" in one must not start a formula.
+        return ax.text(x, y, value, fontsize=size, va="center", parse_math=False,
+                       **{"color": INK, **kwargs})
+
+    def right_edge(item: Any) -> float:
+        return item.get_window_extent(renderer).x1 / fig.dpi
+
+    count = len(ranking["total"])
+    text(0.25, 0.36, title, 19, weight="bold")
+    text(0.25, 0.7, f"Week {week}  ·  ranks {start + 1:,}–{end:,} of {count:,}  ·  "
+         "Total Permanent = Structure + Tech + Hero + Vehicle (no Troop Power)", 11, color=INK_2)
+    for i, (key, label) in enumerate(LEADERBOARD.items()):
+        x = 0.1 + i * column
+        color = COLORS[0] if key == "total" else INK
+        if key == "total":
+            ax.add_patch(Rectangle((x, 0.92), column - 0.08, height - 0.97, color="#eef5fd", lw=0))
+        text(x + 0.1, 1.1, label, 12, weight="bold", color=color)
+        ax.plot([x + 0.05, x + column - 0.13], [top - 0.04] * 2, color=color, linewidth=1.5)
+        for j, r in enumerate(ranking[key][start:end]):
+            rank, y = start + j + 1, top + (j + 0.5) * row_height
+            if j % 2:
+                ax.add_patch(Rectangle((x + 0.03, y - row_height / 2), column - 0.14, row_height,
+                                       color="black", alpha=0.03, lw=0))
+            weight = "bold" if rank <= 3 else "normal"
+            text(x + 0.45, y, str(rank), 9.5, ha="right", color=INK_2, weight=weight)
+            power = text(x + column - 0.17, y, fmt(r[key]), 10.5, ha="right", weight=weight)
+            name = text(x + 0.53, y, r["player"], 10.5, weight=weight)
+            tag = text(0, y, r["tag"], 8, color=INK_2) if tags else None
+            tag_width = right_edge(tag) + 0.07 if tag else 0
+            # Shrink a name too wide for its column instead of covering the number.
+            room = power.get_window_extent(renderer).x0 / fig.dpi - 0.08 - tag_width - (x + 0.53)
+            wide = right_edge(name) - (x + 0.53)
+            if wide > room:
+                name.set_fontsize(10.5 * room / wide)
+            if tag:
+                tag.set_x(right_edge(name) + 0.07)
+    return _fig_to_png(fig).getvalue()
 
 
 # ---------------------------------------------------------------- charts

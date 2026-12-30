@@ -5,6 +5,7 @@ The vision server is faked; the numbers are from real captures.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import io
 import json
@@ -476,11 +477,167 @@ class AccessTests(DbCase):
         self.assertIsNone(payload["default_member_permissions"])  # open, like /ingest
         self.assertEqual(
             {o["name"] for o in payload["options"]},
-            {"help", "import", "alliances", "top", "trend", "growth", "player", "rename"},
+            {"help", "import", "alliances", "top", "leaderboard", "trend", "growth", "player", "rename"},
         )
         for command in payload["options"]:
             for item in [command, *command["options"]]:
                 self.assertLessEqual(len(item["description"]), 100, item["name"])
+
+
+class LeaderboardTests(DbCase):
+    async def _save(self, count: int, tag: str = "BNG", week: str = WEEK2) -> None:
+        await self.db.save_detailed(
+            str(GUILD), week, _summary(tag), [_details(f"{tag}{i:03}", i) for i in range(1, count + 1)]
+        )
+
+    @staticmethod
+    def _interaction():
+        sent: list[dict] = []
+
+        def record(content=None, **kwargs):
+            kwargs["files"] = [
+                (f.filename, f.fp.read()) for f in kwargs.pop("files", kwargs.pop("attachments", []))
+            ]
+            sent.append({"content": content, **kwargs})
+            return SimpleNamespace(edit=AsyncMock())
+
+        return SimpleNamespace(
+            guild_id=GUILD, user=SimpleNamespace(id=OTHER, mention="<@8>"),
+            response=SimpleNamespace(defer=AsyncMock(), edit_message=AsyncMock()),
+            followup=SimpleNamespace(send=AsyncMock(side_effect=record)),
+            edit_original_response=AsyncMock(side_effect=record),
+        ), sent
+
+    async def _run(self, *args):
+        c = cog.Detailed(SimpleNamespace(db=self.db))
+        inter, sent = self._interaction()
+        await c.detailed_leaderboard.callback(c, inter, *args)
+        inter.response.defer.assert_awaited_once_with(ephemeral=True)
+        (reply,) = sent
+        self.assertTrue(reply["ephemeral"])
+        return reply
+
+    @staticmethod
+    def _fake_images():
+        return patch.object(
+            reports, "_leaderboard_image",
+            side_effect=lambda title, week, ranking, start, end, tags: f"{start + 1}-{end}".encode(),
+        )
+
+    def test_columns_rank_separately_without_troops(self) -> None:
+        def row(name, structure, tech, troop, hero, vehicle):
+            return {"week": WEEK2, "tag": "BNG", "player": name, "structure": structure, "tech": tech,
+                    "troop": troop, "hero": hero, "mod_vehicle": vehicle}
+
+        ranking = reports.leaderboard_ranking([
+            row("Troops", 1, 1, 999, 1, 1), row("Builder", 9, 2, 0, 2, 2), row("Hero", 3, 3, 0, 8, 2),
+        ])
+        self.assertEqual(list(ranking), ["total", "structure", "tech", "hero", "mod_vehicle"])
+        order = {k: [r["player"] for r in v] for k, v in ranking.items()}
+        self.assertEqual(order["total"], ["Hero", "Builder", "Troops"])
+        self.assertEqual([r["total"] for r in ranking["total"]], [16, 15, 4])
+        self.assertEqual(order["structure"], ["Builder", "Hero", "Troops"])
+        self.assertEqual(order["mod_vehicle"], ["Builder", "Hero", "Troops"])  # a tie goes by name
+
+    def test_picture_with_awkward_names(self) -> None:
+        rows = [
+            {"week": WEEK2, "tag": "BNG", "player": name, "structure": 10**8, "tech": 10**7,
+             "troop": 0, "hero": 10**7, "mod_vehicle": 10**6}
+            for name in ("$a$ \\frac{", "W" * 40, "رکاش", "Ann")
+        ]
+        for tags in (False, True):
+            (png,) = reports.leaderboard_images(
+                "Leaderboard: $x$", WEEK2, reports.leaderboard_ranking(rows), 0, 4, tags=tags
+            )
+            self.assertTrue(png.startswith(b"\x89PNG"))
+
+    def test_ranges(self) -> None:
+        for text, one, expected in (
+            (None, True, 25), (None, False, 50), ("", False, 50), ("Top 10", True, 10),
+            ("top 500", False, 500), ("100", False, 100), ("All", True, None), ("all", True, None),
+            ("Top 100", True, 100),  # picked before the alliance
+        ):
+            with self.subTest(text=text, one=one):
+                self.assertEqual(cog.parse_range(text, one_alliance=one), expected)
+        with self.assertRaisesRegex(ValueError, "Top 10, Top 50, Top 100, Top 500 for all"):
+            cog.parse_range("All", one_alliance=False)
+        with self.assertRaisesRegex(ValueError, "Top 10, Top 25, Top 50, All for one"):
+            cog.parse_range("7", one_alliance=True)
+
+    async def test_range_suggestions_follow_the_alliance(self) -> None:
+        c = cog.Detailed(SimpleNamespace(db=self.db))
+        for alliance, typed, expected in (
+            ("BNG", "", ["Top 10", "Top 25", "Top 50", "All"]),
+            (None, "", ["Top 10", "Top 50", "Top 100", "Top 500"]),
+            (None, "50", ["Top 50", "Top 500"]),
+        ):
+            inter = SimpleNamespace(namespace=SimpleNamespace(alliance=alliance))
+            choices = await c._range_choices(inter, typed)
+            self.assertEqual([x.value for x in choices], expected)
+
+    async def test_filters_and_defaults(self) -> None:
+        await self._save(100)
+        await self._save(30, "XYZ")
+        await self._save(12, "OLD", WEEK1)
+        with self._fake_images():
+            for args, images, text in (
+                ((), [b"1-50"], "top 50 of 130 players in 2 alliance(s)"),
+                ((None, "Top 100"), [b"1-50", b"51-100"], "top 100 of 130 players"),
+                (("bng",), [b"1-25"], "top 25 of 100 players"),
+                (("BNG", "All"), [b"1-50", b"51-100"], "all 100 players"),
+                (("XYZ", "Top 50"), [b"1-30"], "all 30 players"),
+                ((None, None, WEEK1), [b"1-12"], f"week {WEEK1}: all 12 players"),
+                (("OLD",), [b"1-12"], f"week {WEEK1}: all 12 players"),  # its own latest week
+            ):
+                with self.subTest(args=args):
+                    reply = await self._run(*args)
+                    self.assertEqual([d for _, d in reply["files"]], images)
+                    self.assertIn(text, reply["content"])
+                    self.assertEqual([x.label for x in reply["view"].children], ["Share in this channel"])
+
+    async def test_nothing_stored(self) -> None:
+        reply = await self._run()
+        self.assertIn("No detailed stats for all captured alliances", reply["content"])
+        self.assertNotIn("view", reply)
+
+    async def test_share_posts_everything_once(self) -> None:
+        await self._save(60)
+        with self._fake_images():
+            reply = await self._run("BNG", "All")
+        view = reply["view"]
+        self.assertIsNotNone(view.message)
+        click, posted = self._interaction()
+        await view.share.callback(click)
+        await view.share.callback(click)
+        (post,) = posted
+        self.assertEqual(post["content"], f"Shared by <@8>\n{reply['content']}")
+        self.assertEqual(post["files"], reply["files"])
+        self.assertNotIn("ephemeral", post)
+        self.assertEqual((view.share.label, view.share.disabled), ("Shared", True))
+
+    async def test_pages(self) -> None:
+        await self._save(130)
+        await self._save(120, "XYZ")
+        with self._fake_images():
+            view = (await self._run(None, "Top 500"))["view"]
+            self.assertEqual(
+                [(b.label, b.disabled) for b in view.children],
+                [("Previous", True), ("Next", False), ("Share this page in this channel", False)],
+            )
+            click, shown = self._interaction()
+            await view.share.callback(click)
+            shown.clear()
+            await asyncio.gather(*(view.next.callback(click) for _ in range(3)))  # one too many
+            self.assertEqual([[d for _, d in m["files"]] for m in shown],
+                             [[b"101-150", b"151-200"], [b"201-250"]])
+            self.assertEqual((view.previous.disabled, view.next.disabled), (False, True))
+            self.assertFalse(view.share.disabled)  # only page 1 was shared
+            shown.clear()
+            await view.share.callback(click)
+            self.assertEqual([d for _, d in shown[0]["files"]], [b"201-250"])
+            await view.previous.callback(click)
+            await view.previous.callback(click)
+            self.assertEqual((view.page, view.share.label), (0, "Shared"))
 
 
 class RenameTests(ImportCase):
@@ -680,8 +837,11 @@ class CommandTests(DbCase):
             "alliances": ((), True), "top": ((hero,), False), "trend": ((hero, None, 104), True),
             "growth": ((hero, None, 104), False), "player": (("Ann", 104), True),
         }
-        # A new report must be added here.
-        self.assertEqual(set(runs), {x.name for x in c.detailed.commands} - {"help", "import", "rename"})
+        # A new report must be added here. LeaderboardTests covers the leaderboard.
+        self.assertEqual(
+            set(runs),
+            {x.name for x in c.detailed.commands} - {"help", "import", "rename", "leaderboard"},
+        )
         for name, (args, chart) in runs.items():
             with self.subTest(name):
                 inter, private = interaction()

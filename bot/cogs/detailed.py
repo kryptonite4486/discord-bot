@@ -96,6 +96,7 @@ members with Manage Server have a higher one.
 **Reports**
 • `/detailed player`: one player's power by week, growth and rank
 • `/detailed top`: top players in one category
+• `/detailed leaderboard`: players ranked by permanent power and its four parts
 • `/detailed growth`: who gained the most (needs two weeks of data)
 • `/detailed trend`: one category over time, by alliance or for one alliance's members
 • `/detailed alliances`: alliances side by side, with the best in each category
@@ -109,6 +110,121 @@ under 80% of their members uploaded and are left out of the state average.
 METRIC_CHOICES = [
     app_commands.Choice(name=label, value=key) for key, (label, _) in reports.METRICS.items()
 ]
+
+# /detailed leaderboard's ranges, for one alliance and for all of them.
+# None is everyone. The first is the default.
+ALLIANCE_RANGES: dict[str, int | None] = {"Top 25": 25, "Top 10": 10, "Top 50": 50, "All": None}
+STATE_RANGES: dict[str, int | None] = {"Top 50": 50, "Top 10": 10, "Top 100": 100, "Top 500": 500}
+RANKS_PER_PAGE = 100  # two pictures; more ranks get Previous and Next buttons
+
+
+def parse_range(text: str | None, *, one_alliance: bool) -> int | None:
+    """How many ranks to show; None for everyone."""
+    ranges = ALLIANCE_RANGES if one_alliance else STATE_RANGES
+    if not text or not text.strip():
+        return next(iter(ranges.values()))
+    # The other view's sizes work too: the range may be picked before the alliance.
+    known = {**STATE_RANGES, **ALLIANCE_RANGES}
+    if not one_alliance:
+        del known["All"]
+    wanted = text.casefold().replace("top", "").strip()
+    for label, count in known.items():
+        if wanted == label.casefold().replace("top", "").strip():
+            return count
+    raise ValueError(
+        f"`range` can be {', '.join(_range_labels(ranges))} "
+        f"for {'one alliance' if one_alliance else 'all alliances'}."
+    )
+
+
+def _range_labels(ranges: Mapping[str, int | None]) -> list[str]:
+    """Smallest first."""
+    return sorted(ranges, key=lambda label: ranges[label] or 10**6)
+
+
+class LeaderboardView(ShareReportView):
+    """Under a leaderboard: page through it, and share the page on screen."""
+
+    def __init__(
+        self, content: str, count: int, draw: Callable[[int, int], list[bytes]]
+    ) -> None:
+        super().__init__([content], [])
+        self.count = count  # ranks to show
+        self.draw = draw  # (start, end) -> pictures; slow, so run in a thread
+        self.page = 0
+        self.shared: set[int] = set()
+        self._turning = asyncio.Lock()
+        if self.pages == 1:
+            self.remove_item(self.previous)
+            self.remove_item(self.next)
+        # Inherited, so it would come first; it belongs after the page buttons.
+        self.remove_item(self.share)
+        self.add_item(self.share)
+        self._update_buttons()
+
+    @property
+    def pages(self) -> int:
+        return max(1, -(-self.count // RANKS_PER_PAGE))
+
+    def _update_buttons(self) -> None:
+        self.previous.disabled = self.page == 0
+        self.next.disabled = self.page == self.pages - 1
+        self.share.disabled = self.page in self.shared
+        self.share.label = "Shared" if self.share.disabled else (
+            "Share in this channel" if self.pages == 1 else "Share this page in this channel"
+        )
+
+    async def load(self, page: int) -> None:
+        start = page * RANKS_PER_PAGE
+        images = await asyncio.to_thread(
+            self.draw, start, min(start + RANKS_PER_PAGE, self.count)
+        )
+        self.files = [(f"leaderboard-{page + 1}-{i}.png", d) for i, d in enumerate(images, 1)]
+        self.page = page
+        self._update_buttons()
+
+    def discord_files(self) -> list[discord.File]:
+        return [discord.File(io.BytesIO(d), filename=n) for n, d in self.files]
+
+    async def _turn(self, interaction: discord.Interaction, step: int) -> None:
+        await interaction.response.defer()
+        async with self._turning:  # quick clicks: one page each, in order
+            page = min(max(self.page + step, 0), self.pages - 1)
+            if page == self.page:
+                return
+            await self.load(page)
+            # Also moves the timeout's edit to this click's newer token.
+            self.message = await interaction.edit_original_response(
+                attachments=self.discord_files(), view=self
+            )
+
+    @discord.ui.button(label="Previous", style=discord.ButtonStyle.secondary)
+    async def previous(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._turn(interaction, -1)
+
+    @discord.ui.button(label="Next", style=discord.ButtonStyle.secondary)
+    async def next(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await self._turn(interaction, 1)
+
+    @discord.ui.button(label="Share in this channel", style=discord.ButtonStyle.primary)
+    async def share(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if self._turning.locked() or self.page in self.shared:
+            await interaction.response.defer()
+            return
+        self.shared.add(self.page)
+        files = self.discord_files()  # before a page turn can replace them
+        self._update_buttons()
+        await interaction.response.edit_message(view=self)
+        try:
+            await interaction.followup.send(
+                content=f"Shared by {interaction.user.mention}\n{self.chunks[0]}",
+                files=files, allowed_mentions=discord.AllowedMentions.none(),
+            )
+        except discord.HTTPException:
+            log.exception("Couldn't share a leaderboard")
+            await interaction.followup.send(
+                "I couldn't post the leaderboard in this channel.", ephemeral=True
+            )
 
 
 @dataclass
@@ -669,14 +785,18 @@ class Detailed(commands.Cog):
         return same[0]
 
     async def _week_rows(
-        self, guild_id: str, week: str | None
+        self, guild_id: str, week: str | None, *, tag: str | None = None
     ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
-        """(week, players, alliances); the latest captured week by default."""
+        """(week, players, alliances); the latest captured week by default, or
+        with ``tag`` the latest of that alliance."""
         alliances = await self.bot.db.detailed_alliances(guild_id)
         if week:
             week_start = parse_week_start(week)
         else:
-            week_start = max((a["week"] for a in alliances), default=parse_week_start(None))
+            week_start = max(
+                (a["week"] for a in alliances if tag in (None, a["tag"])),
+                default=parse_week_start(None),
+            )
         rows = await self.bot.db.detailed_players(guild_id, since=week_start, until=week_start)
         return week_start, rows, alliances
 
@@ -723,6 +843,60 @@ class Detailed(commands.Cog):
             rows = [r for r in rows if r["tag"] == tag]
         await self._send(
             interaction, reports.top_text(week_start, rows, metric.value, tag=tag, limit=limit)
+        )
+
+    @detailed.command(
+        name="leaderboard",
+        description="Players ranked by permanent power, Structure, Tech, Hero and Vehicle",
+    )
+    @app_commands.describe(
+        alliance="Alliance tag (default: all captured alliances)",
+        top="How many ranks (default: Top 25 for one alliance, Top 50 for all)",
+        week="Week start YYYY-MM-DD / current / last (default: latest captured)",
+    )
+    @app_commands.rename(top="range")
+    @requires_feature("detailed_stats")
+    async def detailed_leaderboard(
+        self,
+        interaction: discord.Interaction,
+        alliance: str | None = None,
+        top: str | None = None,
+        week: str | None = None,
+    ) -> None:
+        await interaction.response.defer(ephemeral=True)
+        guild_id = guild_id_from_interaction(interaction)
+        tag = await self._tag(guild_id, alliance)
+        limit = parse_range(top, one_alliance=tag is not None)
+        week_start, rows, _ = await self._week_rows(guild_id, week, tag=tag)
+        if tag:
+            rows = [r for r in rows if r["tag"] == tag]
+        where = f"[{reports.md(tag)}]" if tag else "all captured alliances"
+        if not rows:
+            await interaction.followup.send(
+                f"No detailed stats for {where}, week {week_start}.", ephemeral=True
+            )
+            return
+        ranking = reports.leaderboard_ranking(rows)
+        count = min(limit or len(rows), len(rows))
+        size = "all" if count == len(rows) else f"top {count} of"
+        alliances = "" if tag else f" in {len({r['tag'] for r in rows})} alliance(s)"
+        content = (
+            f"**Leaderboard, {where}**, week {week_start}: {size} {len(rows):,} players{alliances}"
+        )
+        if count < len(rows):
+            content += "\nEach column has its own top players, so not everyone is in all five."
+        title = f"Leaderboard: {tag or 'all alliances'}"
+
+        def draw(start: int, end: int) -> list[bytes]:
+            return reports.leaderboard_images(
+                title, week_start, ranking, start, end, tags=tag is None
+            )
+
+        view = LeaderboardView(content, count, draw)
+        await view.load(0)
+        view.message = await interaction.followup.send(
+            content=content, files=view.discord_files(), view=view,
+            allowed_mentions=discord.AllowedMentions.none(), ephemeral=True, wait=True,
         )
 
     @detailed.command(name="trend", description="One category over time: alliances and the state, or one alliance's members")
@@ -813,6 +987,7 @@ class Detailed(commands.Cog):
 
     @detailed_import.autocomplete("alliance")
     @detailed_top.autocomplete("alliance")
+    @detailed_leaderboard.autocomplete("alliance")
     @detailed_trend.autocomplete("alliance")
     @detailed_growth.autocomplete("alliance")
     @detailed_rename.autocomplete("alliance")
@@ -829,6 +1004,19 @@ class Detailed(commands.Cog):
             for tag, name in sorted(latest.items())
             if wanted in f"{tag} {name}".casefold()
         ][:25]
+
+    @detailed_leaderboard.autocomplete("top")
+    async def _range_choices(
+        self, interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        """Depends on whether an alliance is picked."""
+        one = bool(clean_tag(getattr(interaction.namespace, "alliance", None)))
+        wanted = current.strip().casefold()
+        return [
+            app_commands.Choice(name=label, value=label)
+            for label in _range_labels(ALLIANCE_RANGES if one else STATE_RANGES)
+            if wanted in label.casefold()
+        ]
 
     @detailed_player.autocomplete("name")
     async def _player_choices(
