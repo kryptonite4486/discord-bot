@@ -1853,11 +1853,13 @@ class Database:
         channel_id: str | None = None,
         channel_ids: Sequence[str] | None = None,
         include_unassigned: bool = False,
+        min_week: str | None = None,
     ) -> list[str]:
-        extra_sql, extra_params = self._channel_scope_sql(
+        extra_sql, extra_params = self._report_scope_sql(
             channel_id=channel_id,
             channel_ids=channel_ids,
             include_unassigned=include_unassigned,
+            min_week=min_week,
         )
         async with self.conn.execute(
             f"""
